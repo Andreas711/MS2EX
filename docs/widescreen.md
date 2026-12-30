@@ -37,8 +37,7 @@ At the beginning of a stage the old right edge lies 80 pixels inside of the pict
 Changing that would mean changing the game: other enemies at other times. That could be a mode of its own later.
 
 In a few places a part of the scenery ends near the old edge while the rest goes on: floors of some rooms in Mission 2, the wall at the
-end of the street in Mission 5, behind which a strip of sky is to be seen, and the water below the harbour wall in Mission 6. At the
-boss of Mission 1 a strip of other houses follows at the right edge.
+end of the street in Mission 5, behind which a strip of sky is to be seen, and the water below the harbour wall in Mission 6.
 
 A window that is not a whole multiple of the picture cannot show all of the game's pixels in the same size. Their edges are smoothed
 a little to make up for it. Without the wide picture they stay perfectly even, with black around the picture.
@@ -61,6 +60,13 @@ What the game does at the edges, and what the wide picture makes of it:
 - Each scroll plane has 32 columns of 16 pixels. The first begins 64 to 79 pixels left of the screen (P1 `0x096EDC`), so at least
   112 lie right of it: together the 512 pixels that the chip can tell apart. Their tiles and positions are always up to date, but the
   game switches the columns beside the screen off by writing no height (P1 `0x097058`). The log keeps the height that they would have.
+- The 32 columns go round. For a column that the stage's map does not have the game writes nothing (P1 `0x0966F4`, `0x096C62`), so
+  its place keeps the one from 512 pixels earlier. Skies are made for that: their maps have 32 columns, or a multiple, and go round
+  for ever. Two maps of other widths do so on the original's screen as well (P1 `0x0C7A66` with 33 columns in Mission 2, `0x0CAC82`
+  with 144 in Mission 4). All others end behind the original's right edge: at the boss of Mission 1, at the end of Mission 2's last
+  climb and at the end of Mission 5's first street old scenery stood there. `shows_old_column` leaves it out. It was measured in 15
+  games over all missions which maps the original shows going round.
+  A column left of the map's first is always kept: there a new map has taken the place of another, whose columns are still to be seen.
 - Columns 0 and 39 of the fix layer always hold cell `0x0000`, solid black. In the wide picture they are left away. If the column
   next to them holds `0x0000` or a step of the wipe (`0x04E0..0x04E8`), that cell goes on to the edge instead.
 - The scenery's end is found in the picture: the first column edge of a scroll plane beyond which

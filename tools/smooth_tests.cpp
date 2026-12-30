@@ -1,7 +1,9 @@
 // Unit tests of the smooth display's parts that need no ROM: the picture taken apart and put together again, and the rhythm of
 // the pictures. tools/check_smooth_display.py checks the whole of it on real play.
 
+#include "mslug2/recomp/stage_data.h"
 #include "mslug2/runtime/host_text.h"
+#include "mslug2/runtime/smooth_display.h"
 #include "mslug2/runtime/smooth_screen.h"
 #include "mslug2/video/moving_picture.h"
 
@@ -536,6 +538,57 @@ void test_menu_layer() {
     CHECK(part[0] == (edge | 0xFF000000U) && part[1] == kBehind);
 }
 
+// Where a stage's map ends, the places after it keep old columns. The log knows which column belongs to a place, and the display
+// leaves out the old ones, unless the plane is made to go round. The numbers are those of the boss of Mission 1.
+void test_old_columns() {
+    constexpr std::uint32_t kHouses = 0x100U, kSky = 0x120U, kLayer = 0xC538U;
+    std::vector<std::uint8_t> p1(0x0CAD00U);
+    const auto map_of = [&](std::uint32_t map, unsigned columns) { p1[map + 8U] = static_cast<std::uint8_t>(columns >> 8U); p1[map + 9U] = static_cast<std::uint8_t>(columns); };
+    map_of(kHouses, 240U);
+    map_of(kSky, 32U);
+    map_of(0x0C7A66U, 33U);
+    map_of(0x0CAC82U, 144U);
+
+    auto ram = std::make_unique<recomp::CartridgeRam>();
+    auto log = std::make_unique<recomp::SpriteLog>();
+    log->beside_left = video::kWideLeft;
+    log->beside_right = video::kWideRight;
+    ram->sprites = log.get();
+    const auto put = [&](std::uint32_t at, unsigned value) { ram->bytes[kLayer + at] = static_cast<std::uint8_t>(value >> 8U); ram->bytes[kLayer + at + 1U] = static_cast<std::uint8_t>(value); };
+    std::vector<std::uint16_t> positions(recomp::SpriteLog::kPlaces);
+    const auto emit = [&](unsigned window, unsigned origin, int x) {
+        put(0x2EU, kHouses);        // the map, below 64 KiB
+        put(0x34U, window);
+        put(0x30U, origin);
+        put(0x82U, static_cast<unsigned>(x) & 0xFFFFU);
+        ram->bytes[kLayer + 0x80U] = 1U;
+        for (std::uint32_t i = 0U; i < 32U; ++i) put(0x40U + i * 2U, 14U);
+        (void)recomp::emit_stage_layers_lspc_in_work_ram(*ram, [&](std::uint16_t address, std::uint16_t word) {
+            if (address >= 0x8400U && address < 0x8400U + positions.size()) positions[address - 0x8400U] = word;
+        });
+    };
+    std::size_t first = 0U;
+    emit(216U, 0U, -3520);
+    while (first < log->planes.size() && !log->planes[first].used) ++first;
+    CHECK(first + 32U <= log->planes.size());
+    if (first + 32U > log->planes.size()) return;
+    const auto old = [&](std::size_t i) { return runtime::shows_old_column(p1, log->planes[first + i], positions[first + i]); };
+    CHECK(log->planes[first].map == kHouses && log->planes[first].column == 224 && log->planes[first + 15U].column == 239);
+    CHECK(log->planes[first + 16U].column == 240 && positions[first + 16U] >> 7U == 320U && log->planes[first + 24U].column == 216);
+    CHECK(!old(15U) && old(16U) && old(22U) && !old(24U));
+    CHECK(positions[first + 23U] >> 7U == 432U && log->planes[first + 23U].column == 247 && !old(23U));     // at the left side already
+
+    auto column = log->planes[first + 16U];
+    const auto right = positions[first + 16U];
+    const auto is_old = [&](std::uint32_t map, int number) { column.map = map; column.column = static_cast<std::int16_t>(number); return runtime::shows_old_column(p1, column, right); };
+    CHECK(is_old(kHouses, 240) && !is_old(kHouses, 239) && !is_old(kHouses, -1));
+    CHECK(!is_old(kSky, 32) && !is_old(kSky, 500) && !is_old(0x0C7A66U, 33) && !is_old(0x0CAC82U, 144));     // these go round
+    CHECK(!is_old(0x0010C538U, 240) && !is_old(0xFFFFFFFFU, 240));      // no map in the ROM
+
+    emit(78U, 116U, -1312);     // a map that has just taken the place of another, whose columns are still in the picture
+    CHECK(log->planes[first + 14U].column == -38 && !old(14U));
+}
+
 }  // namespace
 
 int main() {
@@ -546,6 +599,7 @@ int main() {
     test_wide_text();
     test_wide_scenery();
     test_view();
+    test_old_columns();
     test_shape();
     test_menu_layer();
     test_scale();

@@ -26,6 +26,10 @@
 
 namespace mslug2::runtime {
 
+// Whether this column of a scroll plane, right of the original's picture, shows what stood there 512 pixels earlier because the
+// plane's map ends before it. `position`: the chip's word for it.
+[[nodiscard]] bool shows_old_column(std::span<const std::uint8_t> p1, const recomp::SpriteLog::PlaneColumn& column, std::uint16_t position);
+
 class SmoothDisplay {
 public:
     struct Options {
@@ -86,7 +90,7 @@ private:
         video::MovingPicture picture{};
         recomp::SpriteLog log{};
         const recomp::SpriteLog* source = nullptr;      // the log of the session that is recorded, if the picture is wide
-        std::span<const std::uint8_t> p2{};             // the tile numbers of its strips
+        std::span<const std::uint8_t> p1{}, p2{};       // the maps of the scroll planes, and the tile numbers of its strips
         const video::MovingPicture* before = nullptr;   // the picture before this one, if it belongs to the same scene
         [[nodiscard]] const recomp::SpriteLog::Sprite& sprite(std::size_t place) const {
             return place < kChipPlaces ? log.places[place] : log.shown.strips[place - kChipPlaces].sprite;

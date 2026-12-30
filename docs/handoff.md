@@ -51,6 +51,8 @@ mods and online play. The guide with the technical part is [widescreen.md](wides
 - `check_smooth_display.py` now fails for gaps of more than 12 pixels in over 2 % of the pictures. Before it failed for any gap in over 12 %, which the four scenery layers on the
   train of Mission 3 exceed with single pixels, with and without the wide picture.
 - Looked at in samples of all six missions with bosses, stage changes, the attract loop, the ending, the credits and Game Over.
+- Where a stage's map ends, the places of a scroll plane keep old columns. `shows_old_column` leaves them out (since 0.2.2): boss of Mission 1, end of Mission 2's last climb,
+  end of Mission 5's first street. In 196,000 periods of nine games nothing else changed, and the original's picture not at all.
 - **Known limits:** the game still puts in and takes away enemies by the old edges, and some shots end there. Widened logic would be a mode of its own that changes the game; not begun.
 - **Not tried:** real play by a person in a window or full screen. The program ran silently in all modes (`--wide`, `--wide --smooth`, `--smooth`, none) and saved the right pictures.
 
@@ -63,7 +65,7 @@ Results:
 - `smooth_tests`, `window_tests`, `check_smooth_display.py` with and without `--wide`, `check_mods.py`, `check_online_game.py`, registry, audit and `dev.py verify` PASS. Of the regression suite only
   the two old recordings `slope_melee` and `upper_body_2703` fail, with the same messages as before.
 
-Next candidates: an online game between two real computers; the Linux version on a computer of its own; the strip of other scenery in the wide picture at the boss of Mission 1 ([widescreen.md](widescreen.md)); a Clang build and macOS; heap use in the frame path; M8 (RP2350); widened logic as a mode of its own.
+Next candidates: an online game between two real computers; the Linux version on a computer of its own; a Clang build and macOS; heap use in the frame path; M8 (RP2350); widened logic as a mode of its own.
 
 ### Completed 2026-12-29: mods, 240 Hz and online play (M7)
 

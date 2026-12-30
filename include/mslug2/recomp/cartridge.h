@@ -48,6 +48,8 @@ struct SpriteLog {
         std::uint16_t full = 0U;        // beside the picture: the chip's word for height and position with the height, else 0
         std::uint16_t written = 0U;     // what the game wrote
         bool used = false;              // by a scroll plane
+        std::uint32_t map = 0U;         // the plane's map, and the column of it that belongs here. One that the map does not have
+        std::int16_t column = 0;        // is never drawn: the place keeps what it had, 32 columns earlier or of the map before
     };
 
     void submitted(bool second_list, std::uint32_t first_column, std::uint16_t number, std::uint32_t record, std::int16_t x, std::int16_t y) noexcept {

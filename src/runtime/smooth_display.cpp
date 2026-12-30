@@ -49,6 +49,7 @@ SmoothDisplay::SmoothDisplay(GameSession& session, hal::Storage& storage, const 
     }
     for (auto& recorded : recorded_) {
         recorded.picture.set_wide(options_.wide);
+        recorded.p1 = storage.p1_rom();
         recorded.p2 = storage.p2_rom();
     }
     session_.ram_for_log().sprites = log_.get();
@@ -100,6 +101,18 @@ void SmoothDisplay::Recorded::place_strips(const video::LspcState& chip) {
     picture.set_strips(*strips_, std::span(behind).first(count), std::span(left_edges).first(count));
 }
 
+// The 32 places of a scroll plane go round. The game writes nothing for columns that the map does not have (P1 0x0966F4,
+// 0x096C62), so these keep what they had. Skies are made for that: their maps have 32 columns, or a multiple, and go round for
+// ever. Other maps end where the original's screen ends, and what follows was never meant to be seen. Two maps of other widths
+// do go round on the original's screen, in Missions 2 and 4.
+bool shows_old_column(std::span<const std::uint8_t> p1, const recomp::SpriteLog::PlaneColumn& column, std::uint16_t position) {
+    constexpr std::uint32_t kGoesRound33 = 0x0C7A66U, kGoesRound144 = 0x0CAC82U;
+    if (column.column < 0 || column.map == kGoesRound33 || column.map == kGoesRound144 || std::size_t{column.map} + 10U > p1.size()) return false;
+    const int width = p1[column.map + 8U] << 8U | p1[column.map + 9U];
+    // Places from here on are at the picture's left side already, where the old column is the right one.
+    return column.column >= width && width % 32 != 0 && (position >> 7U) < video::kScreenWidth + video::kWideRight;
+}
+
 void SmoothDisplay::Recorded::line(int line, const DisplayState& display, hal::TileSource& tiles, video::ReferenceRenderer& renderer) {
     const auto& palette = display.palettes.active_bank == 0U ? display.palettes.bank0 : display.palettes.bank1;
     const auto beside = [&](int at) {
@@ -122,7 +135,8 @@ void SmoothDisplay::Recorded::line(int line, const DisplayState& display, hal::T
         std::size_t count = 0U;
         for (std::size_t place = 0U; source != nullptr && place < kChipPlaces; ++place) {
             const auto& column = source->planes[place];
-            if (column.used && display.lspc.vram[0x8200U + place] == column.written) columns[count++] = {static_cast<std::uint16_t>(place), column.full};
+            if (column.used && display.lspc.vram[0x8200U + place] == column.written)
+                columns[count++] = {static_cast<std::uint16_t>(place), shows_old_column(p1, column, display.lspc.vram[0x8400U + place]) ? std::uint16_t{0U} : column.full};
         }
         picture.read_places(display.lspc, std::span(columns).first(count));     // as the picture begins; raster interrupts only shake a few lines
         if (source != nullptr) place_strips(display.lspc);

@@ -8541,12 +8541,16 @@ std::array<bool, 4> emit_stage_layers_lspc_in_work_ram(
         if (plan.emitted_writes && lspc_write)
             for (const auto& write : plan.writes) lspc_write(write.vram_address, write.data);
         if (plan.emitted_writes && ram.sprites != nullptr && ram.sprites->wide()) {
+            const auto map = ram_read_u32(ram, base + 0x2CU);
+            const unsigned window = ram_read_u16(ram, base + 0x34U), origin = ram_read_u16(ram, base + 0x30U);
             for (std::size_t i = 0U; i < heights.size(); ++i) {
+                // As P1 0x096F42 counts: the window's 32 columns go round in the 32 places.
+                const int column = static_cast<int>(((window + ((static_cast<unsigned>(i) - window) & 0x1FU) - origin) & 0xFFFU) ^ 0x800U) - 0x800;
                 const auto place = static_cast<std::size_t>(plan.writes[i * 2U + 1U].vram_address - 0x8200U);
                 const auto written = plan.writes[i * 2U + 1U].data;
                 const bool beside = static_cast<std::uint16_t>(plan.writes[i * 2U].data + kStageLayerLspcClipBias) >= kStageLayerLspcVisibleLimit;
                 if (place < SpriteLog::kPlaces)
-                    ram.sprites->planes[place] = {beside ? static_cast<std::uint16_t>(written + heights[i]) : std::uint16_t{0U}, written, true};
+                    ram.sprites->planes[place] = {beside ? static_cast<std::uint16_t>(written + heights[i]) : std::uint16_t{0U}, written, true, map, static_cast<std::int16_t>(column)};
             }
         }
     }
