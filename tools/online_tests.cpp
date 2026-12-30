@@ -136,6 +136,34 @@ void play(const char* name, const tools::Conditions& conditions, unsigned seed, 
               << match.network.bytes / 1000U * 8U / (periods / 59U) << " kbit/s\n";
 }
 
+// A machine that cannot keep the game's speed. The other one goes at its pace; it does not run ahead of it and guess all the time.
+void test_slow_machine() {
+    constexpr std::uint32_t kPeriods = 6000U;
+    const auto wanted = presses(12U, kPeriods + 64U);
+    for (const double slower : {0.0, 0.027, 0.1}) {
+        std::array<TinyGame, 2> machines;
+        tools::Conditions conditions{3.0, 8.0, 0.002};
+        conditions.drift = -slower;
+        tools::Match match(conditions, 12U, machines[0], machines[1], 42U, 42U,
+                           [&](unsigned player, std::uint32_t period) { return share(period < wanted.size() ? wanted[period] : hal::PadState{}, player); });
+        match.games[0].host({}, 5U);
+        match.games[1].join(6U);
+        double begins = 0.0;
+        std::uint64_t repeated = 0U;
+        while (match.games[0].rollback().now() < kPeriods) {
+            match.step();
+            if (begins != 0.0 || match.games[0].rollback().now() < 1000U) continue;
+            begins = match.network.now_ms;
+            repeated = match.games[0].rollback().statistics().repeated;
+        }
+        repeated = match.games[0].rollback().statistics().repeated - repeated;
+        const double speed = (kPeriods - 1000.0) / (match.network.now_ms - begins) * 1000.0 / video::kFrameRateHz;
+        CHECK(std::abs(speed - (1.0 - slower)) < 0.004);
+        CHECK(match.waited[0] == 0U && static_cast<double>(repeated) < (slower < 0.05 ? 0.05 : 0.3) * kPeriods);
+        std::cout << "a machine " << slower * 100.0 << "% slower: " << speed * 100.0 << "% speed, " << repeated << " of 5000 periods repeated\n";
+    }
+}
+
 void test_refusals() {
     {
         std::array<TinyGame, 2> machines;
@@ -283,6 +311,7 @@ int main() {
     play("far away", {75.0, 20.0, 0.02, 0.0, -0.0001}, 4U, 0.05);
     play("other side of the world", {140.0, 30.0, 0.02}, 5U, 0.2);
     play("terrible", {60.0, 90.0, 0.2, 0.05, 0.0002, 0.01}, 6U, 0.3);
+    test_slow_machine();
     test_refusals();
     test_leaving();
     test_drifting_apart();

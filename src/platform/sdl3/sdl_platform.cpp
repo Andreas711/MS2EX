@@ -80,7 +80,7 @@ void SdlPlatform::play(std::span<const hal::AudioSample> samples) {
     SDL_PutAudioStreamData(stream, samples.data(), static_cast<int>(samples.size_bytes()));
     waiting_ += (static_cast<float>(queued) + static_cast<float>(samples.size()) - waiting_) / 32.0F;
     const float deviation = std::clamp((waiting_ - kAudioWaiting) / kAudioWaiting, -1.0F, 1.0F);
-    SDL_SetAudioStreamFrequencyRatio(stream, 1.0F + deviation * kAudioCorrection);
+    SDL_SetAudioStreamFrequencyRatio(stream, speed_ * (1.0F + deviation * kAudioCorrection));
 }
 
 SdlPlatform::~SdlPlatform() {

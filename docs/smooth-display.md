@@ -13,6 +13,8 @@ It is off at first, so that the picture is the arcade machine's. **F7** turns it
 | `--no-smooth` | off for this launch: every picture exactly as the original shows it |
 | `--rate N` | pictures per second, 30 to 1000, but never more than the screen shows. Default: the screen's rate |
 
+A computer that cannot draw all pictures in time leaves some out. The game keeps its speed.
+
 If the picture tears or stutters, check that the screen really runs at its highest rate (Windows: Settings, System, Display,
 Advanced display).
 

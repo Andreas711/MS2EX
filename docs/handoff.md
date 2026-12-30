@@ -65,7 +65,15 @@ Results:
 - `smooth_tests`, `window_tests`, `check_smooth_display.py` with and without `--wide`, `check_mods.py`, `check_online_game.py`, registry, audit and `dev.py verify` PASS. Of the regression suite only
   the two old recordings `slope_melee` and `upper_body_2703` fail, with the same messages as before.
 
-Next candidates: an online game between two real computers; the Linux version on a computer of its own; a Clang build and macOS; heap use in the frame path; M8 (RP2350); widened logic as a mode of its own.
+**Pace online** (since 0.2.3). In a game between two computers in one house, with 0.2.2, one of them ran at 97.3 % speed. The other one could wait for only 1.5 %, ran up to 10
+periods ahead and had to go 4 to 10 periods back for every change of the other player's controls, which looked like jitter. Two changes:
+- `OnlineGame::slow_down_ns` learns how much slower the other machine is and goes at its pace; the sound follows (`AudioOutput::set_speed`). `test_slow_machine` in `online_tests`.
+- `FramePacer::leave_out` drops a picture when the next one is due already. Before, 2.4 late pictures a second on a 60 Hz screen with the smooth display slowed the whole game
+  to 97.3 %; that this was the cause on that computer is likely, not measured. `test_late_pictures` in `smooth_tests`.
+
+With 0.2.3 on both, the same two computers play smoothly. The packets are the same, so 0.2.0 to 0.2.3 play together.
+
+Next candidates: an online game between two houses; the Linux version on a computer of its own; a Clang build and macOS; heap use in the frame path; M8 (RP2350); widened logic as a mode of its own.
 
 ### Completed 2026-12-29: mods, 240 Hz and online play (M7)
 

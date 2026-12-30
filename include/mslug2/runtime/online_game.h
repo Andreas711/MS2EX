@@ -45,7 +45,8 @@ public:
     bool exchange(std::uint64_t now_ns);
     // One display period, with the controls of this machine's player. False if the game has to wait for the other machine.
     bool run_period(std::uint64_t now_ns, const hal::PadState& local);
-    // How much later than usual the next period should begin, so that the other machine can catch up.
+    // How much later than usual the next period should begin, so that the other machine can keep up. The faster one goes at the
+    // pace of the slower one: running ahead of it would mean guessing its player's controls, and correcting that, all the time.
     [[nodiscard]] std::uint64_t slow_down_ns() const;
     void leave();
 
@@ -65,6 +66,7 @@ private:
     void take(std::span<const std::uint8_t> packet, std::uint64_t now_ns, bool& begins);
     void begin(unsigned player, unsigned delay, std::uint64_t now_ns);
     void send_input(std::uint64_t now_ns);
+    [[nodiscard]] double lead() const;      // periods that this machine is ahead of the other one
 
     hal::Datagrams& link_;
     Rollback rollback_;
@@ -79,6 +81,7 @@ private:
     std::uint64_t their_time_ = 0U, their_time_came_ns_ = 0U;      // to be sent back, for the ping
     double ping_ns_ = 0.0, ahead_ = 0.0;    // periods that this machine is ahead of what it hears; smoothed
     double their_ahead_ = 0.0;
+    double learned_ = 0.0;                  // how much slower the other machine is, as a share
 };
 
 }  // namespace mslug2::runtime

@@ -57,6 +57,10 @@ bool SmoothScreen::show(SmoothDisplay& display, std::uint64_t end_ns, std::strin
         return shown;
     }
     const auto step = static_cast<std::uint64_t>(1e9 / rate_);
+    // An online game that waits for a slower machine has longer periods: things then glide more slowly.
+    const double since = static_cast<double>(end_ns) - static_cast<double>(last_end_ns_);
+    const double length = since > kPeriodNs && since < 1.3 * kPeriodNs ? since : kPeriodNs;
+    last_end_ns_ = end_ns;
     do {
         if (!screen_waits_) {
             const auto now = clock_.now_ns();
@@ -66,7 +70,7 @@ bool SmoothScreen::show(SmoothDisplay& display, std::uint64_t end_ns, std::strin
             next_ns_ += step;
         }
         const double at = time_.at(clock_.now_ns());
-        if (!show_at(display, 1.0 - (static_cast<double>(end_ns) - at) / kPeriodNs, message)) return false;
+        if (!show_at(display, 1.0 - (static_cast<double>(end_ns) - at) / length, message)) return false;
     } while (clock_.now_ns() < end_ns);
     if (!screen_waits_) clock_.sleep_until_ns(end_ns);
     return true;

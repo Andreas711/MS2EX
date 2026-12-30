@@ -35,14 +35,23 @@ public:
     // All following periods begin this much later.
     void delay(std::uint64_t ns) { origin_ns_ += ns; }
 
+    // Whether the picture of the period that ends at `end_ns` should not be shown, because the next one is due already. A machine
+    // whose pictures take too long, or that waits for a slow screen, then loses pictures and not time: the game keeps its speed.
+    bool leave_out(Clock& clock, std::uint64_t end_ns) {
+        left_out_ = clock.now_ns() >= end_ns && left_out_ < kMostLeftOut ? left_out_ + 1U : 0U;
+        return left_out_ != 0U;
+    }
+
 private:
     static constexpr std::uint64_t kMaxLagFrames = 4U;
+    static constexpr unsigned kMostLeftOut = 3U;        // one after another
     std::uint64_t deadline(std::uint64_t frame) const {
         return origin_ns_ + static_cast<std::uint64_t>(static_cast<double>(frame) * 1e9 / video::kFrameRateHz);
     }
     bool started_ = false;
     std::uint64_t origin_ns_ = 0U;
     std::uint64_t frame_ = 0U;
+    unsigned left_out_ = 0U;
 };
 
 }  // namespace mslug2::hal

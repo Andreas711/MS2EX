@@ -146,7 +146,7 @@ std::vector<std::string> refusal_text(mslug2::runtime::OnlineGame::Refusal refus
     using Refusal = mslug2::runtime::OnlineGame::Refusal;
     if (refusal == Refusal::other_version) return {"THE OTHER MACHINE HAS ANOTHER", "VERSION OF THIS PROGRAM."};
     if (refusal == Refusal::other_game) return {"THE OTHER MACHINE HAS OTHER", "MODS OR ANOTHER ROM SET.", "", "BOTH NEED THE SAME (KEY F4)."};
-    return {"NOBODY ANSWERS THERE.", "", "IS THE ADDRESS RIGHT, AND DOES", "THE HOST WAIT FOR A PLAYER?"};
+    return {"NOBODY ANSWERS THERE.", "", "IS THE ADDRESS RIGHT, AND DOES", "THE HOST WAIT FOR A PLAYER?", "", "A FIREWALL MAY BE IN THE WAY.", "TRY IT WITH YOU AS THE HOST."};
 }
 
 // Diagnostics record inputs from power-on under build/.
@@ -617,6 +617,7 @@ int main(int argc, char** argv) {
     const auto end_online = [&] {
         online->game.leave();
         online.reset();
+        platform.set_speed(1.0);
         slowdown = options.slowdown;
         session->set_pacing(slowdown ? runtime::Pacing::original : runtime::Pacing::fixed);
         session->set_settings(options.settings);
@@ -808,7 +809,9 @@ int main(int argc, char** argv) {
             const auto now = platform.now_ns();
             (void)game.exchange(now);
             ran = game.run_period(now, input);
-            pacer.delay(game.slow_down_ns());
+            const auto later = game.slow_down_ns();
+            pacer.delay(later);
+            platform.set_speed(1.0 / (1.0 + static_cast<double>(later) * video::kFrameRateHz / 1e9));
             if (game.state() == runtime::OnlineGame::State::left && !online->told_left) {
                 online->told_left = true;
                 notice = "The other player is gone. You can go on alone, or restart with F5.";
@@ -850,7 +853,8 @@ int main(int argc, char** argv) {
         const bool pictures = smooth && smooth->available();
         const auto next_begins = options.unpaced ? 0U : pacer.next_frame(platform);
         bool good = true;
-        if (!pictures) good = platform.present(*frame, text);
+        if (!options.unpaced && pacer.leave_out(platform, next_begins)) {}      // too late for it
+        else if (!pictures) good = platform.present(*frame, text);
         else if (!ran) good = screen->show_at(*smooth, 1.0, text);
         else if (options.unpaced && !smooth->glides()) good = screen->show_at(*smooth, 1.0, text);
         else if (options.unpaced) for (const double phase : {0.0, 0.25, 0.5, 0.75}) good = good && screen->show_at(*smooth, phase, text);

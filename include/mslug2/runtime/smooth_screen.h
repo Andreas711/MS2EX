@@ -55,7 +55,7 @@ private:
     double rate_ = 0.0;
     bool screen_waits_ = false;
     SteadyTime time_{};
-    std::uint64_t next_ns_ = 0U, pictures_ = 0U;
+    std::uint64_t next_ns_ = 0U, last_end_ns_ = 0U, pictures_ = 0U;
     std::vector<std::uint32_t> pixels_{};
 };
 

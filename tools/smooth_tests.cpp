@@ -472,13 +472,15 @@ public:
     double refresh_rate() const override { return rate_; }
     bool wait_for_screen(bool wait) override { waits_ = wait; return rate_ > 0.0; }
     bool present_enlarged(std::span<const std::uint32_t>, int, int, std::string_view) override {
-        if (waits_) now_ = static_cast<std::uint64_t>((std::floor(static_cast<double>(now_) * rate_ / 1e9) + 1.0) * 1e9 / rate_) + 1U;
+        const double extra = late_every != 0U && (shown.size() + 1U) % late_every == 0U ? 2.0 : 1.0;
+        if (waits_) now_ = static_cast<std::uint64_t>((std::floor(static_cast<double>(now_) * rate_ / 1e9) + extra) * 1e9 / rate_) + 1U;
         shown.push_back(now_);
         return true;
     }
     std::uint64_t now_ns() override { return now_ += 1000U; }
     void sleep_until_ns(std::uint64_t deadline) override { now_ = std::max(now_, deadline); }
     std::vector<std::uint64_t> shown;
+    std::size_t late_every = 0U;        // each of these pictures misses the screen's next one
 
 private:
     double rate_;
@@ -508,6 +510,31 @@ void test_rhythm(double screen, double wanted, double expected) {
         even = even && apart > 0.5 && apart < 1.6;
     }
     CHECK(even);
+}
+
+// A screen that is hardly faster than the game, and a machine that misses some of its pictures: the game must not get slower.
+void test_late_pictures() {
+    NoStorage storage;
+    const auto session = std::make_unique<runtime::GameSession>(storage);
+    const auto display = std::make_unique<runtime::SmoothDisplay>(*session, storage, nullptr);
+    const auto seconds = [&](bool leaves_out, std::size_t late_every) {
+        Bench bench(60.0);
+        bench.late_every = late_every;
+        hal::FramePacer pacer;
+        runtime::SmoothScreen output(bench, bench, 0.0);
+        const auto begin = bench.now_ns();
+        for (int period = 0; period < 5919; ++period) {
+            bench.sleep_until_ns(bench.now_ns() + 3000000U);        // the period itself takes 3 ms
+            const auto end = pacer.next_frame(bench);
+            if (leaves_out && pacer.leave_out(bench, end)) continue;
+            CHECK(output.show(*display, end, ""));
+        }
+        return static_cast<double>(bench.now_ns() - begin) / 1e9;
+    };
+    CHECK(seconds(false, 24U) > 101.5);         // 2.5 late pictures a second: what is lost comes back only at 0.8 a second
+    CHECK(std::abs(seconds(true, 24U) - 100.0) < 0.1);
+    CHECK(std::abs(seconds(true, 6U) - 100.0) < 0.1);
+    CHECK(std::abs(seconds(true, 0U) - 100.0) < 0.1);
 }
 
 // Letters keep their dark edge, and a menu keeps its shape in the middle of any picture.
@@ -609,6 +636,7 @@ int main() {
     test_rhythm(60.0, 0.0, 60.0);
     test_rhythm(240.0, 120.0, 120.0);
     test_rhythm(0.0, 0.0, 240.0);
+    test_late_pictures();
     if (failures == 0) std::cout << "smooth_tests: all passed\n";
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

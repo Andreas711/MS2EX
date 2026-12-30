@@ -97,7 +97,7 @@ MAME is only used for these comparisons. There is no emulator inside of MS2EX.
 **What to know before you play:** the Linux version is new. It passes the same comparisons as the Windows version and draws the same
 pictures. So far it has only run in Ubuntu inside of Windows (WSL), not on a PC that runs Linux by itself, and not with a gamepad, so
 please report what you find. Nobody has tried macOS yet.
-Playing online has been tested over simulated bad connections and on one computer, not yet between two homes.
+Playing online has been tested over simulated bad connections and between two computers in one home, not yet between two homes.
 
 ## Build it yourself
 

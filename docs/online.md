@@ -38,6 +38,15 @@ The host's options hold for both: `--missions` and `--attract`, `--no-slowdown`,
 
 - **In the same house** use the address that the host's menu shows, such as `192.168.1.20`. Windows asks the host once whether the
   program may use the network: allow it for private networks.
+- **It stays on "Calling"?** Then the host's firewall is most likely in the way, without a word if Windows was told not to ask.
+  Change places first: only the host has to be let in. Or allow the game's port on the host, for computers in the same house, in a
+  PowerShell that was started as administrator:
+
+  ```powershell
+  New-NetFirewallRule -DisplayName "MS2EX online" -Direction Inbound -Protocol UDP -LocalPort 7845 -RemoteAddress LocalSubnet -Profile Private -Action Allow
+  ```
+
+  `Remove-NetFirewallRule -DisplayName "MS2EX online"` takes that back.
 - **Over the internet** the host's router has to let the other one in. Either set it to pass UDP port 7845 on to the host's
   computer ("port forwarding" or "port sharing" in the router's own pages) and give your friend your public address. Or use IPv6 if both
   have it: then only the router's firewall must allow the port. Or put both computers into one virtual network, such as a VPN
@@ -74,7 +83,11 @@ Measured with the real game over simulated networks with some loss and jitter:
 | 150 ms | 3 periods | up to 4 periods back | none |
 | 220 ms | 4 periods | up to 7 periods back | 6 of 10,000 periods |
 
-It has been tried with two programs on one computer, not yet between two houses.
+If one computer cannot keep the game's speed, the other one goes at its pace, and the sound with it. It does not run ahead, which
+would mean guessing and correcting the other player's moves all the time. A computer whose pictures take too long leaves some
+out, so that the game keeps its speed.
+
+It has been tried with two programs on one computer and between two computers in one house, not yet between two houses.
 
 Because the same controls always give the same game, both see the same. Once a second the machines compare a checksum of the work RAM.
 If it ever differed, a message would say so: please press **F6** and keep the files in `build/`, they contain the whole game.

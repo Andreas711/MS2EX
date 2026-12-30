@@ -17,6 +17,10 @@ constexpr std::uint64_t kSecond = 1000000000U;
 constexpr std::uint64_t kAskAgain = kSecond / 5U, kNoAnswer = 20U * kSecond, kGone = 10U * kSecond;
 constexpr double kPeriodNs = 1e9 / video::kFrameRateHz;
 constexpr std::uint32_t kMostInputs = 64U;          // in a packet
+// How a machine that is ahead waits for the other one, as shares of a period: at once for each period that it is ahead, and what it
+// learns in every period, for one that is slower all the time, because it has too much to do or shows its pictures late. It forgets
+// that again, or two equal ones would teach each other to be slow.
+constexpr double kWaitAtOnce = 0.02, kLearn = 0.00005, kForget = 0.0005, kMostLearned = 0.15, kMostAhead = 4.0;
 
 class Writer {
 public:
@@ -83,7 +87,7 @@ void OnlineGame::begin(unsigned player, unsigned delay, std::uint64_t now_ns) {
     state_ = State::playing;
     heard_ns_ = now_ns;
     acknowledged_ = 0U;
-    ahead_ = their_ahead_ = 0.0;
+    ahead_ = their_ahead_ = learned_ = 0.0;
     drifted_ = false;
     rollback_.begin(player, delay);
 }
@@ -241,17 +245,24 @@ void OnlineGame::send_input(std::uint64_t now_ns) {
 bool OnlineGame::run_period(std::uint64_t now_ns, const hal::PadState& local) {
     if (state_ != State::playing && state_ != State::left) return false;
     rollback_.press(one_player(local));
-    if (state_ == State::playing) send_input(now_ns);
+    if (state_ == State::playing) {
+        send_input(now_ns);
+        learned_ = std::clamp(learned_ * (1.0 - kForget) + kLearn * lead(), 0.0, kMostLearned);
+    }
     if (!rollback_.can_run()) return false;
     rollback_.run();
     return true;
 }
 
+double OnlineGame::lead() const {
+    // Both hear each other with the same lag, which cancels out.
+    return std::clamp((ahead_ - their_ahead_) / 2.0, -kMostAhead, kMostAhead);
+}
+
 std::uint64_t OnlineGame::slow_down_ns() const {
     if (state_ != State::playing) return 0U;
-    // Both hear each other with the same lag, which cancels out. Nobody notices 1.5% less speed.
-    const double ahead = (ahead_ - their_ahead_) / 2.0;
-    return ahead < 0.25 ? 0U : static_cast<std::uint64_t>(std::min(ahead, 2.0) / 2.0 * 0.015 * kPeriodNs);
+    const double ahead = lead(), share = learned_ + (ahead < 0.25 ? 0.0 : ahead * kWaitAtOnce);
+    return static_cast<std::uint64_t>(share * kPeriodNs);
 }
 
 void OnlineGame::leave() {

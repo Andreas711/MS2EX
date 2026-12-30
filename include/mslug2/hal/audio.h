@@ -18,6 +18,9 @@ public:
     // The sound of one display period, 938 or 939 samples. The backend converts the rate and evens out the difference
     // between the clock of its sound device and the one that paces the picture.
     virtual void play(std::span<const AudioSample> samples) = 0;
+    // How fast the periods come, 1.0 being the usual speed. An online game goes at the pace of the slower machine; the sound is
+    // then to be played as much slower, and does not break off.
+    virtual void set_speed(double speed) { (void)speed; }
 };
 
 }  // namespace mslug2::hal

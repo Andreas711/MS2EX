@@ -61,6 +61,7 @@ public:
     std::uint64_t now_ns() override;
     void sleep_until_ns(std::uint64_t deadline) override;
     void play(std::span<const hal::AudioSample> samples) override;
+    void set_speed(double speed) override { speed_ = static_cast<float>(speed); }
 
 private:
     void draw_message(std::string_view message, int width);
@@ -88,6 +89,7 @@ private:
     bool entering_text_ = false;
     std::unique_ptr<SDL_AudioStream, Deleter<SDL_DestroyAudioStream>> audio_;
     float waiting_ = 0.0F;              // smoothed number of samples between play() and the device
+    float speed_ = 1.0F;
     std::array<Gamepad, 2> gamepads_;   // players 1 and 2, in the order they were connected
 };
 
