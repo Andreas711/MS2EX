@@ -260,7 +260,7 @@ int surfaces_stay_in_their_cell() {
         for (std::uint16_t shape = 4U; shape <= 0x34U; shape = static_cast<std::uint16_t>(shape + 4U)) {
             const auto across = terrain_horizontal_shape(shape, 0U, along), up = terrain_vertical_shape(shape, along, 0U);
             CAMPAIGN_CHECK(across && up);
-            for (const std::uint32_t from : {0U, 1U, 0x40000U, last}) {
+            for (const auto from : std::array<std::uint32_t, 4>{0U, 1U, 0x40000U, last}) {
                 const auto x = terrain_horizontal_shape(shape, from, along), y = terrain_vertical_shape(shape, along, from);
                 CAMPAIGN_CHECK((*across == none) == (*x == none) && (*x == none || inside(from, *x)) && inside(from, *y));
             }

@@ -7,7 +7,7 @@ For current priorities, read the [developer handoff](handoff.md). For playing, s
 Run these commands at the root of the checkout. Use Python 3.10+ with SQLite FTS5,
 CMake 3.25+ and a C++20 toolchain. The initial SDL3
 build needs its source available. On Windows use Visual Studio 2022. Fresh
-non-Windows configurations use Ninja Multi-Config. Only Windows x64 was exercised here.
+non-Windows configurations use Ninja Multi-Config. Windows x64 (MSVC) and Linux x64 (GCC 15.2) are exercised, see "Linux" below.
 
 ```powershell
 python tools/dev.py status
@@ -299,6 +299,18 @@ This writes `build/release/MS2EX-<version>-windows-x64.zip` and prints its SHA-2
 holds the program, SDL3, the licenses, the example mods and a folder `ROM` with a note, never anything of the game. The C++ runtime is
 linked into the programs (`CMAKE_MSVC_RUNTIME_LIBRARY`), so that they start on a computer without Visual C++; the script refuses a build that
 needs it. Try the archive in an empty folder outside of the repository before you publish it: with and without a `mslug2.zip`.
+
+`python tools/make_release.py --linux FOLDER` packs `MS2EX-<version>-linux-x64.tar.gz` from the folder with a Linux build's `MSlug2` and
+`libSDL3.so.0`. It refuses programs that need glibc newer than 2.38 or a libstdc++ of the system. glibc links every function in its newest version,
+so a newer glibc on the build computer can raise the limit again; `CMakeLists.txt` leaves out the five functions of 2.43 for that reason.
+
+## Linux
+
+The programs build with GCC on Linux, too (the packages are in the [README](../README.md#linux)). `-fwrapv` is set for every compiler but MSVC, because the 68000 and the
+translated code wrap around. The largest source file needs more than 1 GB of memory to compile: use few jobs on a small computer.
+
+The checks accept the Linux programs with `--probe`, `--tool` and `--game`. MAME's recordings can come from another computer: `check_power_on.py` and
+`check_full_play.py` keep them with `--keep`.
 
 ## Known failures
 

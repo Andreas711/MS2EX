@@ -8,6 +8,20 @@ The display mismatch of 2026-12-23 is resolved and its task list outdated. **The
 The old slope-melee and upper-body recordings remain available as regression
 coverage. Neither is assigned as an active bug.
 
+### 2026-12-30: Linux
+
+The programs build with GCC 15.2 on Linux x64 (Ubuntu 26.04 inside of WSL), with X11, Wayland, PulseAudio, PipeWire and ALSA in SDL3. How to build and pack them:
+[infrastructure.md](infrastructure.md), "Linux" and "Making a release".
+
+- The source needed small corrections only: jumps over an initialisation, `std::min`, `std::max` and `std::clamp` with two types, a hexadecimal number that ran into a `+`, a missing include.
+  GCC and Clang get `-fwrapv`, since the 68000 and the translated code wrap around.
+- `MSlug2` finds `libSDL3.so.0` beside itself and has the C++ runtime inside. It starts with glibc 2.38 or newer.
+- Compared with the same tools as on Windows: the 103,938 logic frames of `check_full_play.py` are exact, and the 14,440 cases of `check_branches.py` give the same lines. Sound, renderer,
+  power-on, native boot, return to the system ROM, smooth and wide display and online game pass. Pictures of `MSlug2` in an X11 window (Xvfb) equal those on Windows.
+- A Linux host and a Windows guest played one online game on one computer with the same checksums.
+- `MSlug2` also runs in a window of WSLg. **Not tried:** a computer that runs Linux by itself, a gamepad, Clang, an ARM processor.
+- With GCC's address and undefined-behaviour sanitizers: the 14,440 branch cases, the 18 sound checks and the native boot of all six missions run without a report.
+
 ### 2026-12-30: first release
 
 - The project is called **MS2EX**, its programs and libraries `MSlug2.exe` and `mslug2_*`.
@@ -49,7 +63,7 @@ Results:
 - `smooth_tests`, `window_tests`, `check_smooth_display.py` with and without `--wide`, `check_mods.py`, `check_online_game.py`, registry, audit and `dev.py verify` PASS. Of the regression suite only
   the two old recordings `slope_melee` and `upper_body_2703` fail, with the same messages as before.
 
-Next candidates: an online game between two real computers; GCC and Clang builds; heap use in the frame path; M8 (RP2350); widened logic as a mode of its own.
+Next candidates: an online game between two real computers; the Linux version on a computer of its own; the strip of other scenery in the wide picture at the boss of Mission 1 ([widescreen.md](widescreen.md)); a Clang build and macOS; heap use in the frame path; M8 (RP2350); widened logic as a mode of its own.
 
 ### Completed 2026-12-29: mods, 240 Hz and online play (M7)
 

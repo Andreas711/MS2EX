@@ -1145,7 +1145,7 @@ struct Mission2Actor : Mission1Actor {
         const auto part = [&](std::uint32_t address, unsigned k) { return static_cast<std::int16_t>(rom16(address + k * 2U)); };
         const AabbBox own{part(0x5EFF6U, 0U), part(0x5EFF6U, 1U), part(0x5EFF6U, 2U), part(0x5EFF6U, 3U)};
         for (std::uint32_t k = 0U; k < 2U; ++k) {
-            const auto player = k == 0U ? 0x101494U : 0x10153CU, area = 0x105CC6U + k * 8U;
+            const std::uint32_t player = k == 0U ? 0x101494U : 0x10153CU, area = 0x105CC6U + k * 8U;
             touch[k] = test_aabb_overlap(sword(0x3CU), sword(0x40U), own,
                 static_cast<std::int16_t>(ram_read_u16(r, player + 0x3CU)),
                 static_cast<std::int16_t>(ram_read_u16(r, player + 0x40U)),
@@ -3279,8 +3279,8 @@ struct Mission2Actor : Mission1Actor {
         case 0x9E37EU: {
             read_pad();
             auto speed = static_cast<std::int32_t>(lng(0x30U));
-            if (pad_bit(3U)) speed = std::min(speed + 0xAAAA, 0x38000);
-            else if (pad_bit(2U)) speed = std::max(speed - 0xAAAA, -0x38000);
+            if (pad_bit(3U)) speed = std::min<std::int32_t>(speed + 0xAAAA, 0x38000);
+            else if (pad_bit(2U)) speed = std::max<std::int32_t>(speed - 0xAAAA, -0x38000);
             lng(0x30U, static_cast<std::uint32_t>(speed));
             slugnoid_leans();
             slugnoid_hovers();

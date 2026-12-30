@@ -132,7 +132,7 @@ void OriginalPacing::abandon(recomp::CartridgeRam& ram) {
 }
 
 void OriginalPacing::before_vblank(const recomp::CartridgeRam& ram) {
-    interrupts_ = late_ ? std::max(0, interrupts_ - kCyclesPerPeriod) : 0;
+    interrupts_ = late_ ? std::max<std::int32_t>(0, interrupts_ - kCyclesPerPeriod) : 0;
     cycles_ = ram.cycles;
 }
 
@@ -151,7 +151,7 @@ void OriginalPacing::timer_interrupt(const recomp::CartridgeRam& ram) {
 }
 
 void OriginalPacing::end_period() {
-    spare_ = std::max(0, kCyclesPerPeriod - interrupts_);
+    spare_ = std::max<std::int32_t>(0, kCyclesPerPeriod - interrupts_);
     if (!holding_) return;
     if (prescribing_) --prescribed_;
     else work_left_ -= spare_;
@@ -160,7 +160,7 @@ void OriginalPacing::end_period() {
 void OriginalPacing::settle(recomp::CartridgeRam& ram) {
     if (!holding_ || render_left_) return;
     if (prescribing_ ? prescribed_ < 0 : work_left_ <= 0) {
-        spare_ = std::clamp(-work_left_, 0, spare_);
+        spare_ = std::clamp<std::int32_t>(-work_left_, 0, spare_);
         release(ram);
     } else if (prescribing_ ? prescribed_ == 0 && palettes_first_ : work_left_ <= staging_) {
         release_palettes(ram);

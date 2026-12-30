@@ -44,13 +44,15 @@ The menus lie over the game, which waits behind them:
 
 ## Get started
 
-1. **Download** the newest `MS2EX-…-windows-x64.zip` from the [releases page](https://github.com/Andreas711/MS2EX/releases/latest) and
-   unpack it into a folder of its own.
+1. **Download** the newest version from the [releases page](https://github.com/Andreas711/MS2EX/releases/latest) and unpack it into a
+   folder of its own: `MS2EX-…-windows-x64.zip` for Windows, `MS2EX-…-linux-x64.tar.gz` for Linux.
 2. **Add your game:** put your `mslug2.zip` (NGM-2410) into the folder `ROM`. It stays packed.
-3. **Play:** start `MSlug2.exe`.
+3. **Play:** start `MSlug2.exe` on Windows or `./MSlug2` on Linux.
 
-You need 64-bit Windows 10 or 11 (tested on 11). Nothing has to be installed. The program is not signed, so Windows may ask before it starts it for
-the first time. If you would rather not run a download, [build it yourself](#build-it-yourself).
+- **Windows:** 64-bit Windows 10 or 11 (tested on 11). The program is not signed, so Windows may ask before it starts it for the first time.
+- **Linux:** a 64-bit PC with glibc 2.38 or newer, such as Ubuntu 24.04, Debian 13 or Fedora 39.
+
+Nothing has to be installed. If you would rather not run a download, [build it yourself](#build-it-yourself).
 
 The game starts like the arcade machine, with a few seconds of hardware test. Insert a coin with **5** and press **Enter**, or press
 **F2** to choose a mission right away.
@@ -92,14 +94,19 @@ change what you see and how the controls get there, never the game. Mods can cha
 
 MAME is only used for these comparisons. There is no emulator inside of MS2EX.
 
-**What to know before you play:** MS2EX has been built and tested on Windows only. The game itself does not depend on Windows, and the
-rest uses SDL3, so Linux and macOS are within reach, but nobody has tried yet. Playing online has been tested over simulated bad
-connections and on one computer, not yet between two homes.
+**What to know before you play:** the Linux version is new. It passes the same comparisons as the Windows version and draws the same
+pictures. So far it has only run in Ubuntu inside of Windows (WSL), not on a PC that runs Linux by itself, and not with a gamepad, so
+please report what you find. Nobody has tried macOS yet.
+Playing online has been tested over simulated bad connections and on one computer, not yet between two homes.
 
 ## Build it yourself
 
+The first build also downloads [SDL3](https://www.libsdl.org/), which opens the window and plays the sound.
+
+### Windows
+
 You need [CMake 3.25](https://cmake.org/) or newer and [Visual Studio 2022](https://visualstudio.microsoft.com/) with *Desktop development
-with C++*. The first build also downloads [SDL3](https://www.libsdl.org/), which opens the window and plays the sound.
+with C++*.
 
 ```powershell
 git clone https://github.com/Andreas711/MS2EX.git
@@ -121,6 +128,37 @@ Make a folder `ROM` in there, put your `mslug2.zip` into it, and play:
 
 ```powershell
 .\build\Release\MSlug2.exe
+```
+
+### Linux
+
+You need CMake 3.25 or newer, Ninja, GCC with C++20 (tested with 15.2), about 2 GB of free memory for each compiler that runs at the same time, and the
+headers of the window and sound systems. On Ubuntu and Debian:
+
+```bash
+sudo apt install git cmake ninja-build g++ pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libegl-dev libgl-dev libgles-dev libdrm-dev libgbm-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev
+```
+
+```bash
+git clone https://github.com/Andreas711/MS2EX.git
+```
+
+```bash
+cd MS2EX
+```
+
+```bash
+cmake -B build -G Ninja
+```
+
+```bash
+cmake --build build --target MSlug2
+```
+
+Make a folder `ROM` in there, put your `mslug2.zip` into it, and play:
+
+```bash
+./build/Release/MSlug2
 ```
 
 The tests and tools also need [Python 3.10](https://www.python.org/) or newer, and most of them the unpacked game: `python tools/extract_rom.py`.

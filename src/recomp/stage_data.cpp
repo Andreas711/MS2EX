@@ -28032,7 +28032,7 @@ AttachedPartActorResult run_attached_part_actor_in_work_ram(CartridgeRam& ram, s
             script(0x00074738U);
             const auto step_x = static_cast<std::int32_t>(
                 arithmetic_shift(ram_read_u32(r, actor_a6 + 0x82U) - ram_read_u32(r, actor_a6 + 0x3CU), 5U));
-            put(0x60U, static_cast<std::uint32_t>(std::clamp(step_x, -0x18000, 0x18000)));
+            put(0x60U, static_cast<std::uint32_t>(std::clamp<std::int32_t>(step_x, -0x18000, 0x18000)));
             set(pc = 0x0008DBD6U);
             continue;
         }

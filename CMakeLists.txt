@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(MSlug2Win
-    VERSION 0.2.0
-    DESCRIPTION "Metal Slug 2 (NGM-2410) Native Windows C++20 Reconstruction"
+    VERSION 0.2.1
+    DESCRIPTION "Metal Slug 2 (NGM-2410) Native C++20 Reconstruction"
     LANGUAGES CXX
 )
 
@@ -12,7 +12,15 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # The programs, and SDL3 below, bring the C++ runtime with them: they start on a computer that has no Visual C++ installed.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 if(NOT CMAKE_CONFIGURATION_TYPES)
+    if(NOT CMAKE_BUILD_TYPE)
+        set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+    endif()
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${CMAKE_BUILD_TYPE}")
+endif()
+
+if(NOT MSVC)
+    # The 68000 wraps around, and so does the translated code. Without this, GCC and Clang take for granted that signed numbers never do.
+    add_compile_options(-fwrapv "-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=")
 endif()
 
 option(MSLUG2_BUILD_SDL3 "Build the programs that need SDL3 (MSlug2, window_tests)" ON)
@@ -98,12 +106,20 @@ set(SDL_STATIC OFF CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_TESTS OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+if(UNIX AND NOT APPLE)
+    # glibc 2.43 has new versions of these, and a program built there would start on no older system. SDL3 can do without them.
+    foreach(function ACOSF ASINF ATAN2F LOG10F SQRTF)
+        set(LIBC_HAS_${function} OFF CACHE INTERNAL "")
+    endforeach()
+endif()
 
 FetchContent_MakeAvailable(SDL3)
 if(MSVC)
     # SDL3.dll is passed on with the game: without the folder names of the computer that built it.
     file(TO_NATIVE_PATH "${sdl3_SOURCE_DIR}" sdl3_native)
     target_compile_options(SDL3-shared PRIVATE "/d1trimfile:${sdl3_native}")
+else()
+    target_compile_options(SDL3-shared PRIVATE "-ffile-prefix-map=${sdl3_SOURCE_DIR}=sdl3" "-ffile-prefix-map=${CMAKE_BINARY_DIR}=build")
 endif()
 
 # The game: an SDL3 window, pad input and 59.1856 Hz pacing around mslug2_runtime
@@ -115,6 +131,16 @@ add_executable(MSlug2
 target_link_libraries(MSlug2 PRIVATE mslug2_runtime SDL3::SDL3)
 if(WIN32)
     target_link_libraries(MSlug2 PRIVATE ws2_32)
+else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(MSlug2 PRIVATE Threads::Threads)
+endif()
+if(UNIX AND NOT APPLE)
+    # As on Windows: the program brings the C++ runtime with it and finds SDL3 beside itself.
+    target_link_options(MSlug2 PRIVATE -static-libstdc++ -static-libgcc)
+    set_target_properties(MSlug2 PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
+    add_custom_command(TARGET MSlug2 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL3::SDL3> $<TARGET_FILE_DIR:MSlug2>/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3>)
 endif()
 if(MSVC)
     target_compile_options(MSlug2 PRIVATE /W4 /permissive- /utf-8)

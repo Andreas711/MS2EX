@@ -421,8 +421,8 @@ void Ym2610::clock_stream() noexcept {
     }
     stream.previous = stream.value;
     const int delta = static_cast<int>(2U * (code & 7U) + 1U) * stream.step / 8;
-    stream.value = std::clamp(stream.value + ((code & 8U) != 0U ? -delta : delta), -32768, 32767);
-    stream.step = std::clamp(stream.step * kStepFactors[code & 7U] / 64, 127, 24576);
+    stream.value = std::clamp<std::int32_t>(stream.value + ((code & 8U) != 0U ? -delta : delta), -32768, 32767);
+    stream.step = std::clamp<std::int32_t>(stream.step * kStepFactors[code & 7U] / 64, 127, 24576);
 }
 
 // ---- Square waves ---------------------------------------------------------------------------------------------------
@@ -485,8 +485,8 @@ SampleParts Ym2610::render_parts() noexcept {
     clock_stream();
     const std::int32_t between = (stream_.previous * (0x10000 - stream_.position) + stream_.value * stream_.position) >> 16;
     add((between * stream_.level) >> 9, stream_.output);
-    out.left = std::clamp(out.left, -32768, 32767);
-    out.right = std::clamp(out.right, -32768, 32767);
+    out.left = std::clamp<std::int32_t>(out.left, -32768, 32767);
+    out.right = std::clamp<std::int32_t>(out.right, -32768, 32767);
     out.square = clock_squares();
     return out;
 }

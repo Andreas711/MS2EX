@@ -37,7 +37,8 @@ At the beginning of a stage the old right edge lies 80 pixels inside of the pict
 Changing that would mean changing the game: other enemies at other times. That could be a mode of its own later.
 
 In a few places a part of the scenery ends near the old edge while the rest goes on: floors of some rooms in Mission 2, the wall at the
-end of the street in Mission 5, behind which a strip of sky is to be seen, and the water below the harbour wall in Mission 6.
+end of the street in Mission 5, behind which a strip of sky is to be seen, and the water below the harbour wall in Mission 6. At the
+boss of Mission 1 a strip of other houses follows at the right edge.
 
 A window that is not a whole multiple of the picture cannot show all of the game's pixels in the same size. Their edges are smoothed
 a little to make up for it. Without the wide picture they stay perfectly even, with black around the picture.

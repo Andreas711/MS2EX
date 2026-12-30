@@ -36,7 +36,7 @@ Welcome to the **MS2EX** codebase. This document defines the engineering princip
    - Performance: the core must fit hardware comparable to the original Neo Geo, down to an RP2350 (2x Cortex-M33 at 150 MHz, 520 KiB SRAM). The frame path must not allocate on the heap or copy work RAM. Verification snapshots belong in the test harness, not in the runtime.
    - Accuracy: accurate mode (320x224 at 59.185 Hz, logic matching MAME frame for frame, no mods) is the default. Enhancements (widescreen, 120/240 Hz interpolation, mod packs) live in renderers and mod layers and never change accurate-mode logic. Widened-logic widescreen is an opt-in mode.
    - Language Standard: **C++20** (`/std:c++20` or `-std=c++20`).
-   - Build Toolchain: CMake 3.25+; Visual Studio 2022 (MSVC) on Windows.
+   - Build Toolchain: CMake 3.25+; Visual Studio 2022 (MSVC) on Windows, GCC on Linux.
 
 ---
 

@@ -7591,7 +7591,7 @@ int main(int argc, char** argv) {
                         }
                         if (m[0]!=0 || m[1]!=0x10) return EXIT_FAILURE;
                         for (unsigned i=0;i<4;++i)
-                            if (!put(0x1014d0+4*i,m[2+i],4) || !put(0x10e77e+4*i,m[6+i],4) ||
+                            if (!put(0x1014d0+4*i,m[2+i],4) || !put(0x10e77e + 4*i,m[6+i],4) ||
                                 !put(input.free_head+0x3c+4*i,m[11+i],4)) return EXIT_FAILURE;
                         if (!put(0x10e78f,m[10],1) || !put(input.free_head+0x4c,m[15],1) || !put(0x105b0a,m[16],1)) return EXIT_FAILURE;
                         completed=mslug2::recomp::complete_player_post_spawn(ram,0x101494,input.d0,input.d7);

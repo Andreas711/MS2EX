@@ -661,7 +661,7 @@ void test_memory_card() {
     auto& ram = *ram_storage;
     auto& b = ram.bytes;
     static constexpr std::size_t kData = 0x2000U, kBack = 0x3000U;
-    const auto call = [&](std::uint8_t command, std::uint8_t number, std::size_t at = kData, std::uint16_t size = 32U) {
+    const auto call = [&](std::uint8_t command, std::uint8_t number, std::size_t at = 0x2000U, std::uint16_t size = 32U) {
         b[0xFDC4U] = command;
         b[0xFDC8U] = 0U; b[0xFDC9U] = 0x10U;
         b[0xFDCAU] = static_cast<std::uint8_t>(at >> 8U); b[0xFDCBU] = static_cast<std::uint8_t>(at);

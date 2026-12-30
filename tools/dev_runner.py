@@ -63,7 +63,7 @@ def binary(config, name):
 
 def deploy(config):
     source = binary(config, "MSlug2")
-    files = [source, *sorted(source.parent.glob("*.dll"))]
+    files = [source, *sorted(source.parent.glob("*.dll" if os.name == "nt" else "*.so.*"))]
     fingerprint = digest(b"".join(bytes.fromhex(digest(f.read_bytes())) for f in files))
     dest = BUILD / "launch" / config / fingerprint[:16]
     dest.mkdir(parents=True, exist_ok=True)
