@@ -55,7 +55,7 @@ public:
         up_3, down_3, left_3, right_3, shoot_3, jump_3, grenade_3, button_d_3, start_3,
         up_4, down_4, left_4, right_4, shoot_4, jump_4, grenade_4, button_d_4, start_4,
         missions, slowdown, mods, restart, capture, smooth, online, wide, full_screen, sound,
-        pad_shoot, pad_jump, pad_grenade, pad_button_d, pad_start, pad_coin,
+        pad_shoot, pad_jump, pad_grenade, pad_button_d, pad_start, pad_coin, pad_menu,
         count
     };
     enum class Group : std::uint8_t { player_1, player_2, player_3, player_4, program, gamepad };

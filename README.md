@@ -51,9 +51,6 @@ The menus lie over the game, which waits behind them:
 
 ## Get started
 
-> **The newest download is version 0.2.3.** It does not have the menu with all options, the four players and the Android app yet. They are in
-> the source here and come with the next version. Until then, [build it yourself](#build-it-yourself) to try them.
-
 1. **Download** the newest version from the [releases page](https://github.com/Andreas711/MS2EX/releases/latest) and unpack it into a
    folder of its own: `MS2EX-…-windows-x64.zip` for Windows, `MS2EX-…-linux-x64.tar.gz` for Linux. For a phone, take `MS2EX-…-android.apk`
    and go on with [MS2EX on Android](docs/android.md).
@@ -79,13 +76,13 @@ The game starts like the arcade machine, with a few seconds of hardware test. In
 | **C** | Right button (B) | Throw a grenade |
 | **5** | Back | Insert a coin |
 | **Enter** | Start | Start |
+| **Escape** | Left shoulder (LB, L1) | The menu, with all options |
 
 The first gamepad is player 1, the second one player 2. If player 1 plays on the keyboard, set **First gamepad of** to 2 under **Escape**,
 **Options**, **Gamepad**. With the [mod for four players](docs/modding.md#four-players) the next two gamepads are players 3 and 4.
 
 | Key | |
 | :--- | :--- |
-| **Escape** | The menu, with all options |
 | **F2** | Choose a mission |
 | **F3** | Slowdown off and on |
 | **F4** | [Mods](docs/modding.md), four players, and the switches of **F3**, **F7** and **F9** |
@@ -110,8 +107,8 @@ MAME is only used for these comparisons. There is no emulator inside of MS2EX.
 
 **What to know before you play:** the Linux version is new. It passes the same comparisons as the Windows version and draws the same
 pictures. So far it has only run in Ubuntu inside of Windows (WSL), not on a PC that runs Linux by itself, and not with a gamepad, so
-please report what you find. The Android app is newer still: it passes the same comparisons on a virtual phone, and has not been tried on a real
-one. Nobody has tried macOS yet.
+please report what you find. The Android app is newer still: it passes the same comparisons on a virtual phone and has run on one real phone so
+far. Nobody has tried macOS yet.
 Playing online has been tested over simulated bad connections and between two computers in one home, not yet between two homes. Four players
 have been tested in all six missions, but by bots: not yet by four people with gamepads.
 

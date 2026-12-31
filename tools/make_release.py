@@ -60,13 +60,14 @@ X       jump                    F2     choose a mission
 C       throw a grenade         Escape the menu, with all options
 
 F3  slowdown off and on         F8   play online
-F4  mods                        F9   wide picture
+F4  mods, four players          F9   wide picture
 F5  start again                 F11  full screen
 F7  smooth movement             M    sound off and on
 
 Every key can be changed: Escape, Options.
 
-Gamepads work, too: Back inserts a coin, Start starts.
+Gamepads work, too: Back inserts a coin, Start starts, the left shoulder
+button opens the menu.
 High scores and your choices are kept in the folder save.
 
 All options, mods and online play: {PAGE}#readme

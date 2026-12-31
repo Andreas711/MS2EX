@@ -119,6 +119,7 @@ constexpr std::array<Binding, PlayerOptions::kActions> kBindings{{
     {Action::pad_button_d, Group::gamepad, "pad-d", "BUTTON D", 3},
     {Action::pad_start, Group::gamepad, "pad-start", "START", 6},
     {Action::pad_coin, Group::gamepad, "pad-coin", "INSERT A COIN", 4},
+    {Action::pad_menu, Group::gamepad, "pad-menu", "MENU", 9},
 }};
 
 consteval bool in_order() {

@@ -25,14 +25,14 @@ scores.
 | **COIN**, **START** | Insert a coin, start |
 | **MENU**, or the phone's own back | The menu below |
 
-A gamepad works as on a computer. The controls on the screen go away as soon as it is used, and come back with a touch.
+A gamepad works as on a computer, and its left shoulder button opens the menu. The controls on the screen go away as soon as it is used, and come back with a touch.
 
 | Menu | |
 | :--- | :--- |
 | **CONTINUE** | Back to the game |
 | **CHOOSE A MISSION** | The title with a credit and the mission menu |
 | **START AGAIN** | Turn the machine off and on |
-| **MODS** | [Mods](modding.md); a tap switches one on or off, **BACK** starts the game with them. The first three are of the program: steady speed, [smooth movement](smooth-display.md) at up to the screen's 90, 120 or 144 Hz, and the [wide picture](widescreen.md) |
+| **MODS** | [Mods](modding.md); a tap switches one on or off, **BACK** starts the game with them. The first four are of the program: steady speed, [smooth movement](smooth-display.md) at up to the screen's 90, 120 or 144 Hz, the [wide picture](widescreen.md) and [four players](modding.md#four-players), who need gamepads |
 | **PLAY ONLINE** | [Two players over the network](online.md), also between a phone and a computer |
 | **OPTIONS** | Picture, sound, lives, difficulty, gamepad buttons and more: [Playing](playing.md) |
 | **QUIT** | Close the game |

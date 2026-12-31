@@ -13,6 +13,7 @@ coverage. Neither is assigned as an active bug.
 - **Escape** opens `GameMenu`, now the menu of every platform. It has all options of the command line but those for tests, and every key and button (`PlayerOptions`, one table).
   What is chosen there goes to `save/options.txt`; `save/display.txt` of version 0.2 is taken over once. The command line counts more and is not kept. Escape no longer closes the program.
 - Player 2 can have keys on the keyboard. At first there are none.
+- A gamepad opens the menu with its left shoulder button (`pad-menu`) and controls all of it. `window_tests` presses the buttons of SDL's virtual gamepad.
 - F3, F7 and F9 are also the first lines of the mod list. The window's title is only the name.
 - The operator's settings, scores and the card are taken at each new game (`use_choices` in `main.cpp`). Automated runs read and write nothing of it.
 - `options.txt` lies beside the ROM folder that was found, or in the current directory with `--roms`. **A test with real key presses needs `--roms` and a directory of its own**, or it changes the player's choices.
@@ -42,8 +43,8 @@ An app for Android 8 or newer, for ARM and x86 processors of 64 bits. What it do
 - **Compared on a virtual phone** (Android 15, x86-64) with Windows: unit tests, 1,500 periods of each mission with wide and smooth display, an online game over a simulated
   network, 4,000 periods of sound, picture, work RAM and video RAM, and eight pictures of the logo are the same. A Windows host and the virtual phone played one online game with the same
   checksums. Every menu, the keyboard, leaving and coming back, turning the phone round, quitting and the choice of a wrong and a right ZIP file were tried by touch.
-- **Not tried:** a real phone. The ARM program is only compiled. Its speed, its sound and a gamepad are unknown. A camera cut-out was tried with Android's simulation of one.
-- Not published. That needs a version number and a signing key that is kept for good.
+- **On a real phone** (ARM) an earlier build runs fine. **Not measured there:** its speed and the comparisons of `check_android.py`. Not tried: a gamepad. A camera cut-out was tried with Android's simulation of one.
+- Published since 0.3.0. **Every version has to be signed with the same key**, which is kept outside of the repository.
 
 ### 2026-12-30: Linux
 
@@ -71,7 +72,7 @@ The programs build with GCC 15.2 on Linux x64 (Ubuntu 26.04 inside of WSL), with
 - **Menus** (missions, mods, online): the letters keep their dark edge (pixel value 7 of the cartridge's fix tiles), which had been filled with the text's colour. They are drawn on a
   layer over any picture (`draw_layer`, `SmoothDisplay::show_menu`), so that the wide and the smooth display go on behind them. Before, an open menu brought back the original's
   picture, stretched to the window.
-- **Screenshots** for the README are in `docs/images/`: pictures of `play_scripts wide` (seed 1), each pixel enlarged four times. The one with four players is period 6530 of `play_scripts four ROM/extracted 1 2 2300 5 SCRIPT wide,pictures=DIR:6530:1000`. After a change of a menu, make its picture anew. The note about version 0.2.3 under "Get started" goes with the next release. They are the only pictures of the game that belong
+- **Screenshots** for the README are in `docs/images/`: pictures of `play_scripts wide` (seed 1), each pixel enlarged four times. The one with four players is period 6530 of `play_scripts four ROM/extracted 1 2 2300 5 SCRIPT wide,pictures=DIR:6530:1000`. After a change of a menu, make its picture anew. They are the only pictures of the game that belong
   in the repository.
 
 ### Completed 2026-12-30: the wide picture (M7)
@@ -108,7 +109,7 @@ periods ahead and had to go 4 to 10 periods back for every change of the other p
 - `FramePacer::leave_out` drops a picture when the next one is due already. Before, 2.4 late pictures a second on a 60 Hz screen with the smooth display slowed the whole game
   to 97.3 %; that this was the cause on that computer is likely, not measured. `test_late_pictures` in `smooth_tests`.
 
-With 0.2.3 on both, the same two computers play smoothly. The packets are the same, so 0.2.0 to 0.2.3 play together.
+With 0.2.3 on both, the same two computers play smoothly. The packets are the same, so 0.2.0 to 0.3.0 play together.
 
 Next candidates: an online game between two houses; the Linux version on a computer of its own; a Clang build and macOS; heap use in the frame path; M8 (RP2350); widened logic as a mode of its own.
 

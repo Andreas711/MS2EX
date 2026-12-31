@@ -167,15 +167,17 @@ WindowEvents SdlPlatform::poll_events() {
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             controls_shown_ = false;        // until a finger is on the screen again
-            if (event.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) result.menu = true;
-            // The directions stay what they are.
-            else if (catching_ && (event.gbutton.button < SDL_GAMEPAD_BUTTON_DPAD_UP || event.gbutton.button > SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
-                result.button = event.gbutton.button;
+            take_button(result, event.gbutton.button);
             break;
-        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-            if (catching_ && event.gaxis.value >= kStickThreshold && event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) result.button = PlayerOptions::kLeftTrigger;
-            if (catching_ && event.gaxis.value >= kStickThreshold && event.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) result.button = PlayerOptions::kRightTrigger;
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
+            if (event.gaxis.axis != SDL_GAMEPAD_AXIS_LEFT_TRIGGER && event.gaxis.axis != SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) break;
+            const bool right = event.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+            const bool down = event.gaxis.value >= kStickThreshold;
+            auto& held = triggers_[right ? 1U : 0U];
+            if (down && !held) take_button(result, right ? PlayerOptions::kRightTrigger : PlayerOptions::kLeftTrigger);
+            held = down;
             break;
+        }
         case SDL_EVENT_FINGER_DOWN:
         case SDL_EVENT_FINGER_MOTION:
         case SDL_EVENT_FINGER_UP:
@@ -244,6 +246,13 @@ void SdlPlatform::take_key(WindowEvents& events, SDL_Scancode key) const {
     if (entering_text_) return;         // letters are letters
     for (const auto& binding : kEventKeys)
         if (keys_.code(binding.action) == key) events.*binding.event = true;
+}
+
+void SdlPlatform::take_button(WindowEvents& events, int button) const {
+    if (button == SDL_GAMEPAD_BUTTON_GUIDE) events.menu = true;
+    // The directions stay what they are.
+    else if (catching_) events.button = button < SDL_GAMEPAD_BUTTON_DPAD_UP || button > SDL_GAMEPAD_BUTTON_DPAD_RIGHT ? button : events.button;
+    else if (button == keys_.code(Action::pad_menu)) events.menu = true;
 }
 
 std::string SdlPlatform::code_name(bool button, int code) const {

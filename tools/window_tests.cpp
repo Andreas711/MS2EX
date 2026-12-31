@@ -203,10 +203,67 @@ void test_keys() {
     SDL_free(windows);
 }
 
+// SDL's virtual gamepad: the button that opens the menu, and the triggers, which are no buttons to SDL.
+void test_gamepad() {
+    using runtime::PlayerOptions;
+    using Action = PlayerOptions::Action;
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    const auto window = open(640, 448);
+    SDL_VirtualJoystickDesc about;
+    SDL_INIT_INTERFACE(&about);
+    about.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    about.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    about.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    const auto id = SDL_AttachVirtualJoystick(&about);
+    SDL_Joystick* const stick = SDL_OpenJoystick(id);
+    CHECK(id != 0U && stick != nullptr);
+    if (stick == nullptr) return;
+    SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
+    SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
+    (void)window->poll_events();
+    const auto set = [&](int button, bool down) {
+        if (button == PlayerOptions::kLeftTrigger) CHECK(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, down ? SDL_JOYSTICK_AXIS_MAX : SDL_JOYSTICK_AXIS_MIN));
+        else CHECK(SDL_SetJoystickVirtualButton(stick, button, down));
+        return window->poll_events();
+    };
+    const auto press = [&](int button) {
+        const auto events = set(button, true);
+        const auto still = window->poll_events(), after = set(button, false);
+        CHECK(!still.menu && !after.menu && still.button == PlayerOptions::kNone && after.button == PlayerOptions::kNone);
+        return events;
+    };
+    CHECK(press(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER).menu);
+    CHECK(!press(SDL_GAMEPAD_BUTTON_SOUTH).menu && !press(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER).menu && !press(PlayerOptions::kLeftTrigger).menu);
+    // In a menu the directions move, the button for shooting chooses, the one for jumping goes back.
+    (void)set(SDL_GAMEPAD_BUTTON_DPAD_DOWN, true);
+    CHECK(window->read_menu().pads[0] == hal::kPadDown && !set(SDL_GAMEPAD_BUTTON_DPAD_DOWN, false).menu);
+    (void)set(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+    CHECK(window->read_menu().pads[0] == 0U && window->read().start_select == 0U && !set(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false).menu);
+    // Another button for it. The press that chooses it does not open or close anything, neither does holding it.
+    PlayerOptions options;
+    for (const int button : {static_cast<int>(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER), PlayerOptions::kLeftTrigger}) {
+        window->catch_code(true);
+        const auto caught = set(button, true);
+        CHECK(caught.button == button && !caught.menu);
+        options.bind(Action::pad_menu, caught.button);
+        window->set_keys(options);
+        window->catch_code(false);
+        CHECK(!window->poll_events().menu && !set(button, false).menu);
+        CHECK(press(button).menu && !press(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER).menu);
+    }
+    window->catch_code(true);
+    // The guide button always means the menu. Only once in this test: SDL holds its release back for a quarter of a second.
+    CHECK(press(SDL_GAMEPAD_BUTTON_DPAD_UP).button == PlayerOptions::kNone && press(SDL_GAMEPAD_BUTTON_GUIDE).menu);
+    window->catch_code(false);
+    SDL_CloseJoystick(stick);
+    CHECK(SDL_DetachVirtualJoystick(id));
+}
+
 }  // namespace
 
 int main() {
     test_keys();
+    test_gamepad();
     test_original(320, 224, 1);
     test_original(1000, 700, 3);
     test_original(1920, 1080, 4);

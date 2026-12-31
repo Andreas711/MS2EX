@@ -41,7 +41,7 @@ struct WindowEvents {
     // While catch_code is on, only this comes from the keyboard and the gamepads: what was pressed, as PlayerOptions numbers it.
     int key = runtime::PlayerOptions::kNone, button = runtime::PlayerOptions::kNone;
     std::optional<std::string> file{};  // the answer to ask_for_file
-    bool menu = false;      // the menu for machines without a keyboard: Android's back, a gamepad's guide button, or its place on a touch screen
+    bool menu = false;      // the menu for machines without a keyboard: Android's back, a gamepad's button for it or its guide button, or its place on a touch screen
     bool returned = false;  // the program was in the background and is seen again
     bool other_rate = false;            // the screen shows another number of pictures per second now
     struct Tap { int x = 0, y = 0; };   // in the original's 320x224 pixels, where the host's menus are drawn
@@ -123,6 +123,8 @@ private:
     static void SDLCALL answered(void* answer, const char* const* files, int filter);
     [[nodiscard]] bool pressed(SDL_Gamepad* gamepad, int button) const;
     void take_key(WindowEvents& events, SDL_Scancode key) const;
+    // A button or a trigger of a gamepad has just been pressed.
+    void take_button(WindowEvents& events, int button) const;
     hal::PadState read(bool menu);
 
     bool initialized_ = false;
@@ -136,6 +138,7 @@ private:
     int logical_width_ = 0;                         // of the picture that the renderer is set for
     bool presentation_set_ = false;
     bool entering_text_ = false, catching_ = false;
+    std::array<bool, 2> triggers_{};    // held down: the left one, the right one
     runtime::PlayerOptions keys_;
     std::shared_ptr<Answer> answer_ = std::make_shared<Answer>();
     bool touch_ = false, controls_shown_ = false, menu_open_ = false;

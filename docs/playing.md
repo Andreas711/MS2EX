@@ -5,7 +5,8 @@ The app for phones has [its own page](android.md).
 
 ## The menu and the command line
 
-**Escape** opens the menu while the game waits. **Options** has everything on this page:
+**Escape** opens the menu while the game waits, and so does the left shoulder button (LB, L1) of a gamepad. **Options** has everything on
+this page:
 
 | Page | |
 | :--- | :--- |
@@ -18,7 +19,8 @@ The app for phones has [its own page](android.md).
 | **Online** | The port, the friend's address and the delay of a game you host |
 
 What you change there is kept in `save/options.txt`. Most of it counts at once; the menu says what waits for the next game. Up, down,
-left, right, **Enter** and **Escape** always work in the menus, whatever keys you have chosen.
+left, right, **Enter** and **Escape** always work in the menus, whatever keys you have chosen. On a gamepad the directions move and change
+a value, the button for shooting (or Start) chooses, and the one for jumping goes back. Only an address for the online game has to be typed.
 
 Everything can also be given on the command line, for example `MSlug2 --difficulty 8 --lives 5 --blood on`. That counts for this launch,
 more than what the menu has kept, and is not kept itself. `MSlug2.exe` (on Linux `./MSlug2`) with an unknown option prints the whole
