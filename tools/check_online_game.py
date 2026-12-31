@@ -46,12 +46,13 @@ def two_programs(game, port, periods, seed, more=()):
              ["--join", f"127.0.0.1:{port}", "--periods", str(periods), "--random-pads", str(seed + 1), "--smooth", "--rate", "120"]]
     running = [subprocess.Popen(common + side, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=environment, cwd=OUTPUT) for side in sides]
     texts = []
+    limit = periods / 59 + 240      # seconds; the two wait for each other, which takes several times as long on a busy computer
     for process in running:
         try:
-            texts.append(process.communicate(timeout=periods / 59 + 60)[0])
+            texts.append(process.communicate(timeout=limit)[0])
         except subprocess.TimeoutExpired:
             process.kill()
-            texts.append(process.communicate()[0] + "\n(it did not end)")
+            texts.append(process.communicate()[0] + f"\n(it did not end in {limit:.0f} seconds)")
     found = [re.search(r"Online: player (\d).*, checked: (.*)", text) for text in texts]
     good = all(found) and [match[1] for match in found] == ["1", "2"] and all("DIFFERENT" not in text for text in texts)
     sums = [dict(re.findall(r"(\d+)=([0-9a-f]+)", match[2])) for match in found] if good else [{}, {}]

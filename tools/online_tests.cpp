@@ -174,6 +174,16 @@ void test_refusals() {
         CHECK(match.games[1].state() == OnlineGame::State::refused && match.games[1].refusal() == OnlineGame::Refusal::other_game);
         CHECK(match.games[0].state() == OnlineGame::State::waiting && !match.network.end(0U).accepted);
     }
+    {   // Version 1 is 0.2.0 to 0.3.0, whose slowdown differs: the two games would not stay the same.
+        std::array<TinyGame, 2> machines;
+        tools::Match match({20.0}, 1U, machines[0], machines[1], 42U, 42U, [](unsigned, std::uint32_t) { return hal::PadState{}; });
+        match.network.joiner_version = std::uint8_t{1U};
+        match.games[0].host({}, 5U);
+        match.games[1].join(6U);
+        for (int i = 0; i < 200; ++i) match.step();
+        CHECK(match.games[1].state() == OnlineGame::State::refused && match.games[1].refusal() == OnlineGame::Refusal::other_version);
+        CHECK(match.games[0].state() == OnlineGame::State::waiting && !match.network.end(0U).accepted);
+    }
     {
         std::array<TinyGame, 2> machines;
         tools::Match match({20.0}, 1U, machines[0], machines[1], 42U, 42U, [](unsigned, std::uint32_t) { return hal::PadState{}; });

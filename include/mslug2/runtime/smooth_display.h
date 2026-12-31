@@ -64,11 +64,14 @@ public:
     void prepare(double phase, int scale);
     [[nodiscard]] const View& view() const { return view_; }
     void draw(int first, int last, std::span<std::uint32_t> out) const;
+    // The same as a list of its parts, menu included (video/scene.h).
+    void read_scene(video::Scene& out) const;
     // A menu over the picture, on a layer (host_text.h) that must stay until the call with nullptr. The session's own menu does not
     // need this; the other one hides it. It keeps its shape and stays in the middle of a wide picture.
     void show_menu(const hal::FrameBuffer* layer) { shown_menu_ = layer; }
     // This picture or, for tests, the next one, with everything where the original has it.
     [[nodiscard]] View unmoved_view(int scale) const;
+    void read_unmoved_scene(View view, int scale, video::Scene& out) const;
     void draw_unmoved(bool next, View view, int scale, int first, int last, std::span<std::uint32_t> out) const;
     // False after a stop: `frame` has the picture.
     [[nodiscard]] bool available() const { return available_; }
@@ -151,6 +154,9 @@ private:
     std::array<Menu, 2> menus_{};                       // the session's in this picture and in the next one
     const hal::FrameBuffer* shown_menu_ = nullptr;
     void draw_menu(bool next, View view, int scale, int first, int last, std::span<std::uint32_t> out) const;
+    [[nodiscard]] const hal::FrameBuffer* menu_layer(bool next) const;
+    void add_menu(video::Scene& out) const;
+    static void mark_actors(Recorded& recorded, const recomp::SpriteLog& log);
     Statistics statistics_{};
 
     double shape_ = kWideShape;

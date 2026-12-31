@@ -19,7 +19,7 @@ constexpr ActorCost kActorCosts[] = {
 // The root misses the next VBlank's buttons if the interrupt that showed the frame ends less than this before it.
 constexpr std::int32_t kLateStart = OriginalPacing::kCyclesPerPeriod - 700;
 // A state that no recording has: the median of the others. In seven games that the table leaves out, 3,643 of 3.7 million actor frames.
-constexpr std::int32_t kUnmeasuredActor = 930;
+constexpr std::int32_t kUnmeasuredActor = 730;
 
 // Work RAM offsets: "palettes to copy", which of the two sprite lists is staged, and their fields.
 constexpr std::size_t kPalettesReady = 0xC247U, kStagedList = 0x6656U;
@@ -39,7 +39,9 @@ std::uint32_t sprites_in(const recomp::CartridgeRam& ram, std::uint32_t list) {
 
 }  // namespace
 
-std::int32_t OriginalPacing::timer_cycles(std::uint32_t callback) { return callback == kShimmerInterrupt ? 1130 : 350; }
+// Measured: 1,130 and 354 cycles between the recorder's taps with the exception's nominal 44, and 19 and 11 more by which the
+// rest of a frame takes longer for every such interrupt (the sprite output, which is counted exactly, shows them).
+std::int32_t OriginalPacing::timer_cycles(std::uint32_t callback) { return callback == kShimmerInterrupt ? 1149 : 365; }
 
 std::int32_t OriginalPacing::actor_cycles(std::uint32_t handler, bool leaves, std::int32_t sprites, std::int32_t counted) {
     const auto* const end = std::end(kActorCosts);

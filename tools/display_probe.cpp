@@ -16,7 +16,8 @@
 //   display_probe playlogic <rom_dir> <machine|attract|boot|start_state> <periods> <script> <file>
 //   display_probe follow <rom_dir> <machine|start_state> <recording> <script> <ignored> [model] [<entry>.<frame>=<file>]...
 //       Plays with the buttons of a recording of tools/reference_full_play.lua and compares work RAM and VRAM at every root
-//       wait, without ever setting native play back. Every frame takes as long as in the recording. <ignored> lists what tools/check_full_play.py leaves out.
+//       wait, without ever setting native play back. Every frame takes as long as in the recording, or with
+//       "model" as long as the pacing model says; WRONG_LENGTHS then lists <entry>.<frame>:<the original's periods>/<the model's>. <ignored> lists what tools/check_full_play.py leaves out.
 //       costs=<file> writes the cycles counted natively, "C <entry>.<frame> <the last frame's staging> <VBlank interrupts since it,...>
 //       <state>:<cycles>/<sprites>[x] ..." for every frame and its actors.
 //   display_probe playboth <rom_dir> <boot|start_state> <periods> <script> <directory>
@@ -911,6 +912,7 @@ int follow_recording(int argc, char** argv) {
     // "<entry>.<frame>=<file>": saves the native work RAM right after that frame.
     // "settings:difficulty=8,blood=on": what the operator has set (runtime/operator_settings.h).
     bool follow_lengths = true;
+    std::ostringstream wrong_lengths;
     std::map<std::string, std::string> saved;
     std::ofstream costs;
     runtime::OperatorSettings settings;
@@ -940,13 +942,14 @@ int follow_recording(int argc, char** argv) {
     auto recording = std::make_unique<Recording>(argv[4]);
     // 0x10008A counts the VBlanks since the frame started, and 0x10008D bit 7 tells that the last one has shown it.
     // The palettes of a frame may be copied one VBlank before its sprites are shown: 0x10C247 is clear again by the wait.
-    struct Timing { int vblanks = 0; bool palettes_first = false; std::uint8_t counted = 0U; };
+    // `shown`: the VBlank that shows the frame came just before its wait began.
+    struct Timing { int vblanks = 0; bool palettes_first = false; std::uint8_t counted = 0U; bool shown = false; };
     std::map<Key, Timing> timing;
     for (Recording scan(argv[4]); scan.next();) {
         const auto& ram = scan.state.ram;
         // Bit 7 is set as well when the frame ended in the wait for the list before (P1 0x07F994): its own is still to be shown.
         const bool list_waits = ram[(ram[0x6656U] & 0x80U) != 0U ? 0x7C2CU : 0x9202U] != 0U;
-        timing[scan.key] = {ram[0x8AU] - (list_waits ? 0 : ram[0x8DU] >> 7U), ram[0xC247U] == 0U, scan.counted_vblanks};
+        timing[scan.key] = {ram[0x8AU] - (list_waits ? 0 : ram[0x8DU] >> 7U), ram[0xC247U] == 0U, scan.counted_vblanks, !list_waits && (ram[0x8DU] & 0x80U) != 0U};
     }
     FrameStart frame_start(*session);
     session->observe_actors(&frame_start);
@@ -1004,8 +1007,10 @@ int follow_recording(int argc, char** argv) {
     auto now = std::make_unique<FollowedState>(), after = std::make_unique<FollowedState>(), before_next = std::make_unique<FollowedState>();
     auto frame = std::make_unique<hal::FrameBuffer>();
     hal::PadState pads{};
+    std::optional<hal::PadState> at_vblank;     // what that VBlank's interrupt saw, if the script changed the controls after it
     std::map<std::string, unsigned> places;     // where it differed, and in how many frames
     unsigned compared = 0U, exact = 0U, printed = 0U, same_length = 0U, lengths = 0U;
+    std::uint64_t should_last = 0U, did_last = 0U;      // periods
     std::uint64_t base = 0U, reference_start = 0U, native_start = 0U;
     Key key{machine ? 0U : 1U, 0U}, pending{};
     bool in_system = machine, first = true, more = recording->next(), have_pending = false;
@@ -1063,9 +1068,14 @@ int follow_recording(int argc, char** argv) {
                       << bad.str() << '\n';
         // A frame begins two periods after the last one, or in the VBlank that ends a later wait.
         const auto next_start = std::max(reference_start + 2U, reference.period + 1U);
-        if (pending.second > 1U) {
+        // With the model's own lengths the game may take another course (the boss tune's delay counts periods): then the lengths belong to different frames.
+        if (pending.second > 1U && (follow_lengths || count == 0U)) {
             ++lengths;
-            if (next_start - reference_start == before_next->period + 1U - native_start) ++same_length;
+            const auto should = next_start - reference_start, is = before_next->period + 1U - native_start;
+            should_last += should;
+            did_last += is;
+            if (should == is) ++same_length;
+            else if (!follow_lengths) wrong_lengths << ' ' << pending.first << '.' << pending.second << ':' << should << '/' << is;
         }
         reference_start = next_start;
         native_start = before_next->period + 1U;
@@ -1101,6 +1111,7 @@ int follow_recording(int argc, char** argv) {
             }
             if (input_due && session->at_frame_wait()) {    // the original gets them at its wait, not while it works
                 input_due = false;
+                if (const auto wait = timing.find(key); wait != timing.end() && wait->second.shown) at_vblank = pads;
                 const auto [begin, end] = script.equal_range(key);
                 for (auto entry = begin; entry != end; ++entry) {
                     const auto& parts = entry->second;
@@ -1123,10 +1134,13 @@ int follow_recording(int argc, char** argv) {
             if (follow_lengths) session->prescribe_frame(next->second.vblanks, next->second.palettes_first);
             frame_start.counted_vblanks = next->second.counted;
         }
-        session->run_period(pads, *frame);
+        session->run_period(pads, *frame, at_vblank ? &*at_vblank : nullptr);
+        at_vblank.reset();
         frame_start.end_period();
     }
-    std::cout << "FOLLOWED " << compared << " EXACT " << exact << " SAME_LENGTH " << same_length << " OF " << lengths << " LAST " << key.first << '.' << key.second
+    if (!follow_lengths) std::cout << "WRONG_LENGTHS" << wrong_lengths.str() << '\n';      // place:original's periods/the model's
+    std::cout << "FOLLOWED " << compared << " EXACT " << exact << " SAME_LENGTH " << same_length << " OF " << lengths
+              << " PERIODS " << should_last << ' ' << did_last << " LAST " << key.first << '.' << key.second
               << ' ' << (session->stopped() ? "STOP " + runtime::describe(session->stop()) : std::string(more ? "RUNNING" : "END")) << '\n';
     std::vector<std::pair<unsigned, std::string>> order;
     for (const auto& [place, frames] : places) order.emplace_back(frames, place);

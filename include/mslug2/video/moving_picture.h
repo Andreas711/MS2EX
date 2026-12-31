@@ -11,6 +11,7 @@
 // ends, at the beginning of a stage or behind a wall, there is nothing more to see: best_view() shows more of the other side.
 
 #include "mslug2/video/reference_renderer.h"
+#include "mslug2/video/scene.h"
 
 #include <array>
 #include <cstddef>
@@ -78,6 +79,11 @@ public:
         Move move{};
     };
     void draw(const Moves& moves, std::span<const Extra> extra, View view, int scale, int first, int last, std::span<std::uint32_t> out) const;
+    // The same as a list, without drawing anything.
+    void read_scene(const Moves& moves, std::span<const Extra> extra, View view, int scale, Scene& out) const;
+    // Which places are sprites of their own, and not scenery; only read_scene tells them apart.
+    using Actors = std::array<bool, static_cast<std::size_t>(kAllPlaces)>;
+    void set_actors(const Actors& actors) { actors_ = actors; }
 
     // Where the scenery ends beside the picture: the first pixel (left) or the one after the last (right) that is still shown,
     // and the place in the chip whose movement it follows, or -1 if it does not end.
@@ -103,11 +109,21 @@ private:
         std::uint32_t next, end;
         int x, y;
     };
+    // Calls add(picture, sprite, move) for everything in this view, back to front.
+    template <typename Add> void visit_pieces(const Moves& moves, std::span<const Extra> extra, View view, bool continued, Add&& add) const;
+    [[nodiscard]] bool continues(View view) const { return view.wide && view.continued && ends_[0].place >= 0 && ends_[1].place >= 0; }
+    // The black beyond an end of the scenery, and the text: the colour of a pixel in the line `row`, or 0.
+    struct Black { int from = 0, to = 0; };
+    [[nodiscard]] Black black_beyond(std::size_t right, const Moves& moves, View view, int scale) const;
+    [[nodiscard]] std::uint32_t text_at(std::size_t row, int x, bool wide) const;
+    struct TextColumns { int text = 0, first = 0, last = 0; };      // where it begins in enlarged pixels; the columns that this view has
+    static TextColumns text_columns(View view, int scale);
     void draw_piece(Piece& piece, int width, int scale, int first, int last, std::span<std::uint32_t> out) const;
     void draw_front(const Moves& moves, View view, bool continued, int scale, int first, int last, std::span<std::uint32_t> out) const;
     void add_spans(const LineSpans& found, std::size_t count, std::size_t first_place, const LspcState& state, std::span<const std::uint16_t> palette, int line);
 
     bool wide_ = false;
+    Actors actors_{};
     std::vector<Span> spans_{};             // line by line; keeps its room from picture to picture
     std::vector<std::uint32_t> order_{};    // the same sorted by sprite
     std::array<std::uint32_t, static_cast<std::size_t>(kAllPlaces) + 1U> begins_{};

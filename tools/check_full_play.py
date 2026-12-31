@@ -2,7 +2,8 @@
 """Compare long native play with silent MAME, a whole mission or more at a time, without ever setting native play back.
 
     python tools/check_full_play.py                         all six missions, each from power-on into the next one, the
-                                                            attract loop and coins that interrupt it (--coins: only these)
+                                                            attract loop, coins that interrupt it, and a coin and a
+                                                            Start in an awkward moment of play (--coins: only these)
     python tools/check_full_play.py --missions 3 --seed 7   one mission, played differently; --players 2 for two players
     python tools/check_full_play.py --missions 1 --settings difficulty=8,lives=5
                                                             with the arcade operator's settings changed
@@ -18,7 +19,9 @@ and must agree in every frame.
   * Each byte must equal the native one right after the frame or right before the next one: the original's wait may lie before
     or after a VBlank.
   * How long the original was busy with each frame is taken from the recording. The game's logic sees it in one place only,
-    the boss tune's delay (P1 0x00170E). How well the pacing model predicts it is printed and does not fail the check.
+    the boss tune's delay (P1 0x00170E). How well the pacing model predicts it is printed and does not fail the check. A frame
+    of three periods has its palettes copied in the second, which leaves the next one more time. So there are scenes in which frames
+    of two and three take turns; after one slip the model takes them in the opposite order, and nearly none has the right length.
   * Left out: the bytes that tools/check_power_on.py leaves out, and registers that a put-off map upload saves but never reads.
 
 Recordings are made under build/full_play/ (about 10 MB per 1,000 frames), and deleted when everything matches, unless --keep
@@ -44,6 +47,9 @@ MISSIONS = {1: (1, 16000), 2: (2, 16000), 3: (1, 16000), 4: (1, 16000), 5: (1, 1
 # coin of frame 1 is left out. It starts the phase described in docs/runtime-plan.md, "Joined-on frames", with one known
 # difference in one frame: 0x10920A..0x10920B, which nothing reads before they are written again.
 COINS = (2, 34, 35, 36, 61, 90, 91)
+# Mission 5, seed 9: the wait after frame 650 begins just after the VBlank that shows the frame. A coin or 2P Start pressed there
+# counts one VBlank later, after the next frame has begun; the follower must not hand it to the interrupt before.
+LATE_MISSION, LATE_SEED, LATE_FRAME, LATE_PRESSES = 5, 9, 650, {"coin": "10", "start": "4"}
 LOAD_AT = 2030      # with a state: MAME plays the Mission 1 opening by then (check_system_return.py)
 TO_THE_OPENING = "1200:0:10,1206:0:0,1300:0:1,1304:0:0,1308:8:0,1312:0:0,1330:10:0,1334:0:0,1600:10:0,1606:0:0"
 
@@ -78,6 +84,22 @@ def attract_script():
     script = OUTPUT / "attract_loop.txt"
     script.write_text("1.0:0:0,2.0:0:0,2.60:0:0")
     return script
+
+
+def late_scripts(probe):
+    """The beginning of that mission, with one of the presses in that wait."""
+    play, _ = mission_script(probe, LATE_MISSION, LATE_SEED, 1200, 1, "")
+    entries = [item for item in play.read_text().strip().split(",") if item]
+    place = [int(part) for part in f"2.{LATE_FRAME}".split(".")]
+    kept = [item for item in entries if [int(part) for part in item.split(":")[0].split(".")] <= [2, LATE_FRAME + 70]]
+    at = next(i for i, item in enumerate(kept) if [int(part) for part in item.split(":")[0].split(".")] == place)
+    scripts = []
+    for name, start in LATE_PRESSES.items():
+        script = OUTPUT / f"late_{name}.txt"
+        pad = kept[at].split(":")[1]
+        script.write_text(",".join([*kept[:at], f"2.{LATE_FRAME}:{pad}:{start}:0", *kept[at + 1:], f"2.{LATE_FRAME + 71}:0:0:0"]))
+        scripts.append(script)
+    return scripts
 
 
 def last_place(script):
@@ -174,7 +196,7 @@ def main():
         scripts.append(OUTPUT / f"{name}.txt")
     everything = not (scripts or args.missions or args.coins)
     if args.coins or everything:
-        scripts += [attract_script()] + [coin_script(frame) for frame in COINS]
+        scripts += [attract_script()] + [coin_script(frame) for frame in COINS] + late_scripts(probe)
     if args.missions or everything:
         def generate(mission):
             seed, frames = MISSIONS[mission]
@@ -192,8 +214,8 @@ def main():
                   str(out / "play.bin"), str(out / "script.txt"), str(ignored)] + ["settings:" + args.settings] * bool(args.settings)
         with ThreadPoolExecutor(2) as pair:
             exact, model = pair.map(lambda more: subprocess.run(follow + more, capture_output=True, text=True), ([], ["model"]))
-        lengths = re.search(r"SAME_LENGTH (\d+) OF (\d+)", model.stdout)
-        return script, out, exact.stdout + exact.stderr, int(lengths[1]) / max(1, int(lengths[2])) if lengths else 0.0
+        lengths = re.search(r"SAME_LENGTH (\d+) OF (\d+) PERIODS (\d+) (\d+)", model.stdout)
+        return script, out, exact.stdout + exact.stderr, tuple(map(int, lengths.groups())) if lengths else (0, 0, 1, 1)
 
     failed = []
     with ThreadPoolExecutor(args.jobs) as pool:
@@ -202,8 +224,10 @@ def main():
             summary = next((line for line in text.splitlines() if line.startswith("FOLLOWED")), "no result")
             match = re.match(r"FOLLOWED (\d+) EXACT (\d+) SAME_LENGTH (\d+) OF (\d+) .* END$", summary)
             good = bool(match) and match[1] == match[2] and match[1] != "0" and "NATIVE_SKIPPED" not in text
-            print(f"{script.stem}: " + (f"{match[2]}/{match[1]} logic frames exact; the pacing model gives "
-                                             f"{lengths:.1%} of them the right length" if match else summary), flush=True)
+            same, frames, periods, modelled = lengths
+            print(f"{script.stem}: " + (f"{match[2]}/{match[1]} logic frames exact; the pacing model gives {same / max(1, frames):.1%} of "
+                                        f"{'them' if frames + 100 > int(match[1]) else f'{frames} that stay the same'} the right length, "
+                                        f"{modelled / max(1, periods) - 1:+.2%} in all" if match else summary), flush=True)
             if not good:
                 failed.append(script.stem)
                 print("\n".join("  " + line[:400] for line in text.splitlines()[:6] if not line.startswith("FOLLOWED")), flush=True)

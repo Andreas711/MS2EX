@@ -258,7 +258,7 @@ void run_native_frame_impl(CartridgeRam& ram, std::span<const std::uint8_t> p1_r
         out.stop_actor_a6 = segment.next_actor_a6;
         out.stop_handler = segment.next_handler;
     };
-    std::vector<const NativeVblankIrqInputs*> render_irqs;
+    FrameList<const NativeVblankIrqInputs*> render_irqs;
     std::uint32_t last_actor_a6 = 0U;
     std::uint32_t last_actor_ordinal = 0U;
     for (; next < inputs.irqs.size(); ++next) {

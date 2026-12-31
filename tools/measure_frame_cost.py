@@ -190,7 +190,8 @@ def per_sprite(samples):
 
 
 # Games that `table` leaves out, so that `check` also says how the model does in play that the table has not seen.
-KEPT_OUT = {"long_m1_s11", "long_m2_s11", "long_m3_s11", "long_m4_s11", "long_m5_s11", "long_m6_s11", "long_m6_hard", "two21_3"}
+KEPT_OUT = {"long_m1_s11", "long_m2_s11", "long_m3_s11", "long_m4_s11", "long_m5_s11", "long_m6_s11", "long_m6_hard", "two21_3",
+            "m3_1232", "m6_1232", "m1_1250"}
 
 
 def costs(paths):

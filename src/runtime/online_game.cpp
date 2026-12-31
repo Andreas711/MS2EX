@@ -10,7 +10,7 @@ namespace mslug2::runtime {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4E4F324DU;       // "M2ON"
-constexpr std::uint8_t kVersion = 1U;               // of the packets and of everything that both machines must do alike
+constexpr std::uint8_t kVersion = 2U;               // of the packets and of everything that both machines must do alike; 1: up to 0.3.0
 enum Type : std::uint8_t { kHello = 1U, kWelcome, kRefused, kReady, kInput, kBye };
 
 constexpr std::uint64_t kSecond = 1000000000U;

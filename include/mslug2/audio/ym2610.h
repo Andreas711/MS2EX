@@ -27,6 +27,20 @@ struct SampleParts {
     std::int32_t square = 0;           // the three square waves together, 0..3 * 9 * 16,382: a separate, analogue output
 };
 
+// What each voice adds to a sample, for a mixer of its own (runtime/sound_mixer.h). Writing it down changes nothing.
+struct VoiceParts {
+    static constexpr std::size_t kSamples = 4U, kStream = 10U, kVoices = 11U;      // the four of FM come first, then six of ADPCM-A
+    std::array<std::int32_t, kVoices> values{};
+    std::array<std::uint8_t, kVoices> outputs{};    // bit 7 left, bit 6 right
+    std::array<std::int32_t, 3> squares{};          // SampleParts::square in its three parts
+    std::uint8_t third = 0;                         // 0: ADPCM-A has new values, which now last for three samples
+    // The stream before it is put on a line between two samples: the later of the two, how far it is on its way there, and its level.
+    std::int32_t stream_value = 0;
+    std::uint16_t stream_position = 0;
+    std::uint8_t stream_level = 0;
+    bool stream_moved = false, stream_plays = false;    // stream_value is a new one; without the second there is nothing to be heard
+};
+
 class Ym2610 {
 public:
     // samples: the V ROMs (241-v1, then 241-v2), which both ADPCM units read.
@@ -41,8 +55,8 @@ public:
     [[nodiscard]] bool interrupt() const noexcept { return timer_flag_ && timer_interrupt_; }
 
     // Advance by one sample.
-    SampleParts render_parts() noexcept;
-    Sample render() noexcept { return mix(render_parts()); }
+    SampleParts render_parts(VoiceParts* voices = nullptr) noexcept;
+    Sample render(VoiceParts* voices = nullptr) noexcept { return mix(render_parts(voices)); }
     // The two outputs together, at the levels of the Neo Geo as MAME mixes them.
     [[nodiscard]] static Sample mix(const SampleParts& parts) noexcept;
 
@@ -103,7 +117,7 @@ private:
     void set_sample_output(SampleVoice& voice) const noexcept;
     void clock_sample(unsigned index) noexcept;
     void clock_stream() noexcept;
-    std::int32_t clock_squares() noexcept;
+    std::int32_t clock_squares(VoiceParts* voices) noexcept;
     [[nodiscard]] std::uint8_t rom(std::uint32_t address) const noexcept;
 
     std::span<const std::uint8_t> samples_;
@@ -116,6 +130,7 @@ private:
     std::uint8_t envelope_divider_ = 0, mixer_ = 0, noise_period_ = 0, noise_count_ = 0, square_phase_ = 0;
     std::uint8_t samples_level_ = 0, end_flags_ = 0, end_mask_ = 0;
     std::int32_t square_level_ = 0;
+    std::array<std::int32_t, 3> square_levels_{};       // its three parts
     bool timer_running_ = false, timer_interrupt_ = false, timer_flag_ = false;
 };
 

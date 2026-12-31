@@ -2936,6 +2936,10 @@ void refresh_motion(MotionNode& node, std::optional<ParentMotion> parent, std::u
     }
 }
 
+std::uint32_t motion_refresh_cycles(const MotionNode& node, bool has_parent, std::uint8_t frame_stamp) noexcept {
+    return 112U + (has_parent ? 86U : 0U) + 74U + (node.stamp == 0U ? 58U : node.stamp == frame_stamp ? 30U : 72U);
+}
+
 std::optional<MotionNode> refresh_motion_in_work_ram(CartridgeRam& ram, std::uint32_t node_address) noexcept {
     const auto valid=[](std::uint32_t address) {
         return address>=0x100000U && (address&1U)==0 && address<=0x10ffdaU;
@@ -2957,7 +2961,7 @@ std::optional<MotionNode> refresh_motion_in_work_ram(CartridgeRam& ram, std::uin
     if (parent_address) parent=ParentMotion{read32(parent_address+0x14),read32(parent_address+0x18),
         ram.bytes[parent_address-0x100000U+0x25]};
     const auto now=ram.bytes[clock-0x100000U];
-    ram.cycles += 112U + (parent ? 86U : 0U) + 74U + (node.stamp == 0U ? 58U : node.stamp == now ? 30U : 72U);
+    ram.cycles += motion_refresh_cycles(node, parent.has_value(), now);
     refresh_motion(node,parent,now);
     const auto write32=[&](std::uint32_t address,std::uint32_t value) {
         const auto i=static_cast<std::size_t>(address-0x100000U);

@@ -1,5 +1,5 @@
-// The SDL3 window (src/platform/sdl3/sdl_platform.h) in several shapes, read back pixel by pixel. SDL's dummy driver: nothing is
-// to be seen on the screen, and no sound device is opened.
+// The SDL3 window (src/platform/sdl3/sdl_platform.h) in several shapes, read back pixel by pixel. SDL's dummy driver, and for the
+// graphics card (card.h) hidden windows: nothing is to be seen on the screen, and no sound device is opened.
 
 #include "../src/platform/sdl3/sdl_platform.h"
 
@@ -70,6 +70,46 @@ std::unique_ptr<platform::SdlPlatform> open(int width, int height, bool touch = 
     SDL_free(windows);
     (void)window->poll_events();
     return window;
+}
+
+// The same with the graphics card, and what it has shown last. nullptr if this computer has none.
+struct CardWindow {
+    platform::Card::Kept kept{};
+    std::unique_ptr<platform::SdlPlatform> window = std::make_unique<platform::SdlPlatform>();
+    bool open(int width, int height, bool touch = false) {
+        SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+        SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
+        if (!window->open("window_tests", 1, touch, true)) return false;
+        resize(width, height);
+        if (!window->use_card(true)) {
+            CHECK(!window->card_error().empty() && window->card() == nullptr);
+            return false;
+        }
+        window->card()->keep_pictures(&kept);
+        return true;
+    }
+    void resize(int width, int height) {
+        int count = 0;
+        SDL_Window** const windows = SDL_GetWindows(&count);
+        if (windows != nullptr && count == 1) CHECK(SDL_SetWindowSize(windows[0], width, height) && SDL_SyncWindow(windows[0]));
+        SDL_free(windows);
+        (void)window->poll_events();
+    }
+    [[nodiscard]] Shown shown() const { return {kept.width, kept.height, kept.pixels}; }
+};
+
+// picture() as a list of parts.
+video::Scene scene(int width, int scale, int edge) {
+    video::Scene made;
+    made.width = width;
+    made.scale = scale;
+    const auto box = [&](int x, int across, std::uint32_t color) { made.strips.push_back({static_cast<std::int16_t>(x), 0, video::Scene::plain, static_cast<std::uint8_t>(video::kScreenHeight), static_cast<std::uint16_t>(across), {color}}); };
+    box(0, width, kGreen);
+    box(0, edge, kRed);
+    box(width - edge, edge, kBlue);
+    made.front_columns = video::kScreenWidth;
+    made.front.assign(static_cast<std::size_t>(video::kScreenWidth * video::kScreenHeight), 0U);
+    return made;
 }
 
 // Green with a red line at the left and a blue one at the right edge.
@@ -336,9 +376,133 @@ void test_lost_device() {
     CHECK(SDL_PushEvent(&event) && window->poll_events().other_rate && !window->poll_events().other_rate);
 }
 
+int count_different(const Shown& one, const Shown& other, int tolerance) {
+    if (one.width != other.width || one.height != other.height || one.pixels.empty()) return -1;
+    int count = 0;
+    for (std::size_t i = 0U; i < one.pixels.size(); ++i)
+        for (const unsigned shift : {0U, 8U, 16U})
+            if (std::abs(static_cast<int>(one.pixels[i] >> shift & 0xFFU) - static_cast<int>(other.pixels[i] >> shift & 0xFFU)) > tolerance) {
+                ++count;
+                break;
+            }
+    return count;
+}
+
+// The graphics card shows in a window what SDL's renderer shows there: the same place and size, the message, the controls.
+void test_card(int width, int height, int picture_width, int scale, bool fill, bool touch, std::string_view message) {
+    Shown expected;
+    {
+        const auto window = open(width, height, touch);
+        window->fill_window(fill);
+        const auto pixels = picture(picture_width, video::kScreenHeight * scale, 2 * scale);
+        CHECK(window->present_enlarged(pixels, picture_width, scale, message) && window->present_enlarged(pixels, picture_width, scale, message));
+        expected = read_back();
+    }
+    CardWindow card;
+    if (!card.open(width, height, touch)) {
+        CHECK(!"no graphics card");
+        return;
+    }
+    card.window->fill_window(fill);
+    const auto made = scene(picture_width, scale, 2 * scale);
+    for (int i = 0; i < 2; ++i) CHECK(card.window->present_scene(made, message));
+    // Where the picture is stretched the two round differently, but nowhere by more than a pixel at an edge.
+    const int different = count_different(card.shown(), expected, 2), allowed = fill || touch ? 10 * (width + height) : 0;
+    if (different < 0 || different > allowed) {
+        ++failures;
+        std::cerr << "window_tests.cpp: card " << width << 'x' << height << " picture " << picture_width << " scale " << scale << ": " << different << " different pixels, window " << card.kept.width << 'x' << card.kept.height << '\n';
+    }
+}
+
+// Back and forth between the two in one window, other sizes, a message that comes and goes, a menu alone, light and tube.
+void test_card_changes() {
+    CardWindow card;
+    if (!card.open(1000, 700)) {
+        CHECK(!"no graphics card");
+        return;
+    }
+    auto& window = *card.window;
+    const auto frame = std::make_unique<hal::FrameBuffer>();
+    frame->pixels.fill(kGreen & 0xFFFFFFU);
+    const auto green = [&](int width, int height, int scale) {
+        const auto shown = card.shown();
+        CHECK(shown.width == width && shown.height == height && !shown.pixels.empty());
+        if (!shown.pixels.empty()) CHECK(shown.black() == width * height - 320 * 224 * scale * scale && shown.at(width / 2, height / 2) == (kGreen & 0xFFFFFFU));
+    };
+    for (int round = 0; round < 3; ++round) {
+        CHECK(window.present(*frame, ""));
+        green(1000, 700, 3);
+        CHECK(window.present(*frame, "a message") && card.shown().at(30, 680) == 0x003700U && card.shown().at(500, 350) == (kGreen & 0xFFFFFFU));
+        CHECK(window.present(*frame, ""));
+        green(1000, 700, 3);
+        card.resize(660, 460);
+        CHECK(window.scale(video::kScreenWidth) == 2 && window.present(*frame, "") && window.present(*frame, ""));
+        green(660, 460, 2);
+        window.set_look({true, true});
+        CHECK(window.present(*frame, "") && window.wait_for_screen(true) && window.present(*frame, "") && window.wait_for_screen(false));
+        window.set_look({});
+        CHECK(window.use_card(false) && window.card() == nullptr && window.present(*frame, "") && window.present(*frame, "back"));
+        CHECK(window.scale(video::kScreenWidth) == 2);
+        card.resize(1000, 700);
+        CHECK(window.present(*frame, "") && window.use_card(true) && window.card() != nullptr);
+        if (window.card() == nullptr) return;
+        window.card()->keep_pictures(&card.kept);
+    }
+}
+
+// It gives up during play, here because of a picture that is too large for any card: the usual renderer goes on in the same window,
+// and what is still sent as parts before the program notices is no fault.
+void test_card_gives_up() {
+    CardWindow card;
+    if (!card.open(1000, 700)) {
+        CHECK(!"no graphics card");
+        return;
+    }
+    auto& window = *card.window;
+    const auto small = scene(960, 3, 6), large = scene(30'000, 1, 1);
+    CHECK(window.present_scene(small, "") && window.card() != nullptr);
+    CHECK(window.present_scene(large, "") && window.card() == nullptr && !window.card_error().empty());
+    CHECK(window.present_scene(small, ""));
+    const auto frame = std::make_unique<hal::FrameBuffer>();
+    frame->pixels.fill(kGreen);
+    CHECK(window.present(*frame, "") && window.present(*frame, "") && window.present(*frame, ""));
+    const auto shown = read_back();
+    CHECK(shown.width == 1000 && shown.height == 700 && shown.black() == 1000 * 700 - 960 * 672);
+    CHECK(window.use_card(true) && window.present_scene(small, ""));       // and again, if the player wants it
+}
+
+// SDL's dummy windows are none for a graphics card: the usual renderer goes on.
+void test_no_card() {
+    const auto window = open(1000, 700);
+    CHECK(!window->use_card(true) && window->card() == nullptr && !window->card_error().empty());
+    const auto frame = std::make_unique<hal::FrameBuffer>();
+    frame->pixels.fill(kGreen);
+    CHECK(window->present(*frame, "") && window->present(*frame, ""));
+    CHECK(read_back().black() == 1000 * 700 - 960 * 672);
+}
+
+bool has_card() {
+    CardWindow card;
+    if (card.open(320, 224)) return true;
+    std::cout << "window_tests: no graphics card for the new renderer (" << card.window->card_error() << ")\n";
+    return false;
+}
+
 }  // namespace
 
 int main() {
+    test_no_card();
+    if (has_card()) {
+        test_card_changes();
+        test_card_gives_up();
+        test_card(1000, 700, 960, 3, false, false, "");
+        test_card(1000, 700, 960, 3, false, false, "A message that is so long that it needs more than one line of the picture to be told");
+        test_card(1920, 1080, 1280, 4, false, false, "short");
+        test_card(1920, 1080, 1593, 4, true, false, "");
+        test_card(700, 900, 960, 3, true, false, "stretched");
+        test_card(2400, 1080, 1792, 4, true, true, "");
+        test_card(2048, 1536, 1280, 4, false, true, "with controls");
+    }
     test_keys();
     test_lost_device();
     test_gamepad();

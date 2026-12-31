@@ -52,6 +52,17 @@ struct SoundState {
     bool period_done_ = false;
 };
 
+// What a period's sound consists of, voice by voice, for a mixer of its own (sound_mixer.h).
+struct VoiceLog {
+    struct Sample {
+        audio::VoiceParts chip{};
+        std::uint16_t songs = 0;                    // recomp::SoundDriver::voices_of_songs
+        std::array<std::int32_t, 2> song{}, effects{};      // of mods, left and right
+    };
+    std::array<Sample, 939> samples{};
+    std::size_t count = 0;
+};
+
 class SoundSystem final : private recomp::SoundDriverPorts, private SoundState {
 public:
     explicit SoundSystem(hal::Storage& storage) noexcept : storage_(storage) {}
@@ -84,6 +95,9 @@ public:
     [[nodiscard]] std::span<const hal::AudioSample> samples() const noexcept { return {samples_.data(), sample_count_}; }
     [[nodiscard]] std::span<const std::uint8_t> commands() const noexcept { return {heard_.data(), heard_count_}; }
 
+    // From now on the voices of every period are written there as well; nullptr ends it. The sound stays the same.
+    void log_voices(VoiceLog* log) noexcept { log_ = log; }
+
     [[nodiscard]] const recomp::SoundDriver* driver() const noexcept { return driver_ ? &*driver_ : nullptr; }
 
 private:
@@ -94,12 +108,13 @@ private:
     void sound_stopped(std::uint16_t request) override;
     void all_stopped(bool songs) override;
     std::uint8_t read_refresh() override;
-    [[nodiscard]] hal::AudioSample with_replacements(hal::AudioSample chip) noexcept;
+    [[nodiscard]] hal::AudioSample with_replacements(hal::AudioSample chip, VoiceLog::Sample* log) noexcept;
 
     void begin_pass() noexcept { pass_ = due_ = now_; }
     void apply_due_writes() noexcept;
 
     hal::Storage& storage_;
+    VoiceLog* log_ = nullptr;
     std::optional<recomp::SoundDriver> driver_;
 };
 

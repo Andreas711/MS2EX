@@ -57,7 +57,7 @@ private:
     }
     std::array<T, N> fixed_{};
     std::size_t count_ = 0U;
-    std::vector<T> overflow_{};
+    FrameList<T> overflow_{};
 };
 } // namespace
 
@@ -285,7 +285,7 @@ StageMapClearRectVramPlan plan_stage_map_clear_rect_vram(
         static_cast<std::uint16_t>(sprite_base_2a + 1) << 1U);
     auto col2 = static_cast<std::uint16_t>(ring_x_d4 << 1U);
     const auto row2_base = static_cast<std::uint8_t>((ring_y_d5 << 1U) & 0xFFU);
-    std::vector<StageLayerLspcWrite> writes;
+    FrameList<StageLayerLspcWrite> writes;
     writes.reserve(static_cast<std::size_t>(width_d2) * height_d3 * 2U);
     for (std::uint16_t c = 0U; c < width_d2; ++c) {
         const auto slot = static_cast<std::size_t>((col2 >> 1U) & 0x1FU);
@@ -3211,6 +3211,46 @@ LspcClearVramAndResetResult clear_lspc_vram_and_reset_sprite_pool_in_work_ram(
     };
 }
 
+namespace {
+// The 68000's cycles in 0x0030B2 (an actor that moves away) or 0x003170 (one that stands still), through the RTS.
+std::uint32_t offscreen_check_cycles(const CartridgeRam& ram, std::uint32_t slot_address, ActorOffscreenCullBox box, bool moving_away) noexcept {
+    if (!is_valid_object_slot_span(ram, slot_address, 0x4CU)) return 0U;
+    const auto flags = ram.bytes[(slot_address - kWorkRamBaseAddress) + 0x13U];
+    std::uint32_t cycles = moving_away ? 120U : 72U;
+    // One edge: the comparison, and for a moving actor outside of it which way it goes. False: the routine ends here.
+    const auto inside = [&](std::int16_t distance, bool out_if_below, std::int32_t back) {
+        const bool out = (distance < 0) == out_if_below;
+        cycles += 12U;
+        if (!moving_away) {
+            cycles += out ? 10U : 8U;
+            return !out;
+        }
+        const bool leaves = out && (out_if_below ? back > 0 : back < 0);
+        cycles += !out ? 10U : 12U + 4U + (leaves ? 10U : 12U);
+        return !leaves;
+    };
+    const auto axis = [&](std::uint32_t at, bool flipped, std::int16_t offset, std::int16_t size, std::int16_t low, std::int16_t high) {
+        auto value = static_cast<std::int16_t>(ram_read_u16(ram, slot_address + at));
+        const auto back = static_cast<std::int32_t>(ram_read_u32(ram, slot_address + at + 8U) - ram_read_u32(ram, slot_address + at));
+        cycles += flipped ? 12U : 10U;
+        if (flipped) {
+            value = wrap_sub_i16(value, offset);
+            if (!inside(wrap_sub_i16(value, low), true, back)) return false;
+            if (!inside(wrap_sub_i16(wrap_sub_i16(value, size), high), false, back)) return false;
+            cycles += 10U;
+            return true;
+        }
+        value = wrap_add_i16(value, offset);
+        return inside(wrap_sub_i16(value, high), false, back) && inside(wrap_sub_i16(wrap_add_i16(value, size), low), true, back);
+    };
+    if (axis(0x3CU, (flags & 1U) != 0U, box.offset_x, box.width_x, 0, kOffscreenScreenWidthPx)) {
+        cycles += 16U;
+        (void)axis(0x40U, (flags & 2U) != 0U, box.offset_y, box.height_y, kOffscreenScreenTopPx, kOffscreenScreenBottomPx);
+    }
+    return cycles + 36U;
+}
+}  // namespace
+
 ActorOffscreenCheckResult check_actor_offscreen_moving_away_in_work_ram(
     const CartridgeRam& ram,
     std::uint32_t slot_address,
@@ -5340,7 +5380,7 @@ bool sort_u32_range_quicksort_in_work_ram(
     }
     const std::size_t count = static_cast<std::size_t>((end_address - start_address) >> 2U);
     std::array<std::uint32_t, 512> stack_buf{};
-    std::vector<std::uint32_t> heap_buf;
+    FrameList<std::uint32_t> heap_buf;
     std::span<std::uint32_t> scratch;
     if (count <= stack_buf.size()) {
         scratch = std::span<std::uint32_t>(stack_buf.data(), count);
@@ -7096,7 +7136,7 @@ bool stream_lspc_scb1_column(
     std::uint32_t mapped_p2_addr,
     bool y_flip,
     std::uint8_t& d5_low_byte,
-    std::vector<LspcVramWrite>& writes) {
+    FrameList<LspcVramWrite>& writes) {
     return stream_lspc_scb1_column_impl(
         p2_rom, sprite_idx, attr_word, scb4_and_bytes, mapped_p2_addr, y_flip, d5_low_byte,
         [&writes](std::uint16_t a, std::uint16_t v) { writes.push_back(LspcVramWrite{a, v}); });
@@ -7680,7 +7720,7 @@ LspcStageSpritesResult sort_and_stage_lspc_sprites_in_work_ram(
     CartridgeRam& ram,
     std::span<const std::uint8_t> p2_rom,
     std::uint8_t d5_low_byte) {
-    std::vector<LspcVramWrite> writes;
+    FrameList<LspcVramWrite> writes;
     auto out = sort_and_stage_lspc_sprites_impl(
         ram, p2_rom, d5_low_byte,
         [&writes](std::uint16_t a, std::uint16_t v) { writes.push_back(LspcVramWrite{a, v}); });
@@ -7715,7 +7755,7 @@ LspcVblankFlushSpritesResult flush_lspc_sprites_vblank_in_work_ram(
     CartridgeRam& ram,
     std::span<const std::uint8_t> p2_rom,
     std::uint8_t d5_low_byte) {
-    std::vector<LspcVramWrite> writes;
+    FrameList<LspcVramWrite> writes;
     auto out = flush_lspc_sprites_vblank_impl(
         ram, p2_rom, d5_low_byte,
         [&writes](std::uint16_t a, std::uint16_t v) { writes.push_back(LspcVramWrite{a, v}); });
@@ -8574,6 +8614,8 @@ RasterShimmerVblankResult run_raster_shimmer_vblank_in_work_ram(
     const std::function<void(std::uint32_t,std::uint16_t)>& reg_write) {
     RasterShimmerVblankResult result{};
     const auto write = [&](std::uint32_t address, std::uint16_t value) { if (reg_write) reg_write(address, value); };
+    // The 68000's cycles beyond the RTS at 0x000DAC, which is the callback otherwise. Its two ROR.W take two for every place.
+    ram.cycles += (ram.bytes[0x0001U] != 0U ? 40U : 30U) + 1564U - 16U;
     // 0x0537EC..0x05383D: line budget from the layer's screen Y; arm or disarm the LSPC timer.
     std::uint16_t budget = ram.bytes[0x0001U] != 0U ? 0x0238U : 0x0216U;
     budget = static_cast<std::uint16_t>(budget - ram_read_u16(ram, 0x0010D5D6U) - 0x50U);
@@ -8585,7 +8627,9 @@ RasterShimmerVblankResult run_raster_shimmer_vblank_in_work_ram(
         write(0x003C000AU, 0x0600U);
         ram.bytes[0x0013U] |= 0x10U;
         result.timer_armed = true;
+        ram.cycles += 40U + 126U;
     } else {
+        ram.cycles += 38U + 20U;
         ram.bytes[0x0013U] &= static_cast<std::uint8_t>(~0x10U);
     }
     write(0x003C0006U, ram_read_u16(ram, 0x00100012U));
@@ -8593,6 +8637,7 @@ RasterShimmerVblankResult run_raster_shimmer_vblank_in_work_ram(
     // 0x053846..0x053873: wobble state.
     const auto seed = ram_read_u16(ram, 0x00105BE4U);
     auto d0 = static_cast<std::uint16_t>((ror16(ram_read_u16(ram, 0x00105BE2U), seed) ^ seed) + 1U);
+    ram.cycles += 2U * (seed & 63U) + 2U * (d0 & 63U);
     auto d2 = static_cast<std::uint16_t>(static_cast<std::uint16_t>(interrupted_d2) + d0);
     d2 = static_cast<std::uint16_t>((ror16(d2, d0) ^ d0) + 3U);
     ram_write_u16(ram, 0x00105BE2U, d2);
@@ -8827,6 +8872,52 @@ std::optional<bool> draw_stage_layer_rect_in_work_ram(StageLayerRamContext& cont
         raw_x_d0, raw_y_d1, width_d2, height_d3, ring_x_d4, ring_y_d5);
 }
 
+std::uint32_t stage_layer_rect_cycles(std::uint16_t columns, std::uint16_t rows, std::uint16_t base, std::uint32_t map,
+    std::uint32_t terrain, std::uint16_t raw_x_d0, std::uint16_t raw_y_d1, std::uint16_t width_d2, std::uint16_t height_d3) noexcept {
+    const auto s16 = [](std::uint32_t v) { return static_cast<std::int32_t>(static_cast<std::int16_t>(v)); };
+    auto x = sext12_word(raw_x_d0), y = sext12_word(raw_y_d1);
+    auto width = width_d2, height = height_d3;
+    std::uint32_t cycles = 78U + 36U;        // with either end, 0x096E70 or 0x096E76
+    const auto cut_start = [&](std::uint16_t& at, std::uint16_t& size) {
+        if (s16(at) >= 0) return true;
+        cycles += 2U + 14U;
+        if (s16(size) + s16(at) <= 0) return false;
+        cycles += 2U + 8U;
+        size = static_cast<std::uint16_t>(size + at);
+        at = 0U;
+        return true;
+    };
+    const auto cut_end = [&](std::uint16_t at, std::uint16_t& size, std::uint16_t end) {
+        const auto over = static_cast<std::uint16_t>(at + size - end);
+        if (s16(over) < 0) return true;
+        cycles += 2U + 14U;
+        if (s16(size) - s16(over) <= 0) return false;
+        cycles += 2U;
+        size = static_cast<std::uint16_t>(size - over);
+        return true;
+    };
+    if (s16(x - columns) >= 0) return cycles;
+    cycles += 2U + 22U;
+    if (s16(y - rows) >= 0) return cycles;
+    cycles += 2U + 14U;
+    if (!cut_start(x, width)) return cycles;
+    cycles += 14U;
+    if (!cut_start(y, height)) return cycles;
+    cycles += 30U;
+    if (!cut_end(x, width, columns)) return cycles;
+    cycles += 30U;
+    if (!cut_end(y, height, rows)) return cycles;
+    const auto multiply = 2U * static_cast<unsigned>(std::popcount(rows));         // MULU: 2 for every bit that is set
+    cycles += 74U + (s16(base) < 0 ? 0U : 2U + 32U) + 72U;
+    if (s16(base) >= 0 && map != 0U) {
+        cycles += 2U + 20U + (map == 0xFFFFFFFFU ? 36U - 2U + width * (84U + 106U * height - 2U + 26U)
+                                                 : 2U + 140U + multiply + width * (110U + 118U * height - 2U + 38U) - 2U + 10U);
+    }
+    if (terrain == 0U) return cycles;
+    return cycles + 2U + 20U + (terrain == 0xFFFFFFFFU ? 28U + width * (48U + 54U * height - 2U + 22U) - 2U
+                                                       : 2U + 114U + multiply + width * (48U + 98U * height - 2U + 54U) - 2U + 10U);
+}
+
 std::optional<bool> draw_stage_layer_rect_with_descriptor_in_work_ram(StageLayerRamContext& context,
     std::uint32_t layer, std::uint32_t a1, std::uint16_t raw_x_d0, std::uint16_t raw_y_d1, std::uint16_t width_d2,
     std::uint16_t height_d3, std::uint16_t ring_x_d4, std::uint16_t ring_y_d5) {
@@ -8840,43 +8931,30 @@ std::optional<bool> draw_stage_layer_rect_with_descriptor_in_work_ram(StageLayer
     // 0x096C62: clip. bpl/bmi test the 16-bit result's sign; ble tests the true signed result.
     auto d0 = sext12_word(raw_x_d0), d1 = sext12_word(raw_y_d1);
     auto d2 = width_d2, d3 = height_d3, d4 = ring_x_d4, d5 = ring_y_d5;
-    auto& cycles = ram.cycles;
-    cycles += 78U + 36U;        // with either end, 0x096E70 or 0x096E76
+    ram.cycles += stage_layer_rect_cycles(*map_columns, *map_rows, ram_read_u16(ram, layer + 0x2AU), stage_bus_read32(context, a1).value_or(0U),
+        stage_bus_read32(context, a1 + 4U).value_or(0U), raw_x_d0, raw_y_d1, width_d2, height_d3);
     const auto clipped_out = [&] { ++cover.rects_clipped_out; return std::optional<bool>{false}; };
     if (s16(d0 - *map_columns) >= 0) return clipped_out();
-    cycles += 2U + 22U;
     if (s16(d1 - *map_rows) >= 0) return clipped_out();
-    cycles += 2U + 14U;
     const auto requested = std::pair{d2, d3};
     if (s16(d0) < 0) {
-        cycles += 2U + 14U;
         if (s16(d2) + s16(d0) <= 0) return clipped_out();
-        cycles += 2U + 8U;
         d2 = static_cast<std::uint16_t>(d2 + d0);
         d4 = static_cast<std::uint16_t>(d4 - d0);
         d0 = 0U;
     }
-    cycles += 14U;
     if (s16(d1) < 0) {
-        cycles += 2U + 14U;
         if (s16(d3) + s16(d1) <= 0) return clipped_out();
-        cycles += 2U + 8U;
         d3 = static_cast<std::uint16_t>(d3 + d1);
         d5 = static_cast<std::uint16_t>(d5 + d1);
         d1 = 0U;
     }
-    cycles += 30U;
     if (const auto over = static_cast<std::uint16_t>(d0 + d2 - *map_columns); s16(over) >= 0) {
-        cycles += 2U + 14U;
         if (s16(d2) - s16(over) <= 0) return clipped_out();
-        cycles += 2U;
         d2 = static_cast<std::uint16_t>(d2 - over);
     }
-    cycles += 30U;
     if (const auto over = static_cast<std::uint16_t>(d1 + d3 - *map_rows); s16(over) >= 0) {
-        cycles += 2U + 14U;
         if (s16(d3) - s16(over) <= 0) return clipped_out();
-        cycles += 2U;
         d3 = static_cast<std::uint16_t>(d3 - over);
     }
     d4 &= 0x1FU;
@@ -8891,12 +8969,8 @@ std::optional<bool> draw_stage_layer_rect_with_descriptor_in_work_ram(StageLayer
     const auto terrain_pointer = stage_bus_read32(context, a1 + 4U);
     if (!map_pointer || !terrain_pointer) return std::nullopt;
     const auto map = *map_pointer;
-    const auto multiply = 2U * static_cast<unsigned>(std::popcount(*map_rows));         // MULU: 2 for every bit that is set
-    cycles += 74U + (s16(base) < 0 ? 0U : 2U + 32U) + 72U;
     if (s16(base) >= 0 && map != 0U) {
         const bool blank = map == 0xFFFFFFFFU;
-        cycles += 2U + 20U + (blank ? 36U - 2U + d2 * (84U + 106U * d3 - 2U + 26U)
-                                    : 2U + 140U + multiply + d2 * (110U + 118U * d3 - 2U + 38U) - 2U + 10U);
         const auto vram_base = static_cast<std::uint16_t>((base + 1U) * 2U);
         auto a2 = map + cell_offset;
         const auto stride = static_cast<std::uint16_t>(*map_rows << 2U);
@@ -8940,8 +9014,6 @@ std::optional<bool> draw_stage_layer_rect_with_descriptor_in_work_ram(StageLayer
     const auto terrain = *terrain_pointer;
     if (terrain == 0U) return true;
     const bool clear = terrain == 0xFFFFFFFFU;
-    cycles += 2U + 20U + (clear ? 28U + d2 * (48U + 54U * d3 - 2U + 22U) - 2U
-                                : 2U + 114U + multiply + d2 * (48U + 98U * d3 - 2U + 54U) - 2U + 10U);
     auto a2 = terrain + cell_offset;
     auto column = static_cast<std::uint16_t>(d4 << 7U);
     for (std::uint16_t c = 0; c < d2; ++c) {
@@ -10277,7 +10349,7 @@ bool run_campaign_actor(CartridgeRam& ram, std::span<const std::uint8_t> p1, std
     std::uint32_t actor_a6, std::uint32_t handler, const NativeActorHost& host, NativeActorDispatchResult& out);
 std::optional<bool> run_campaign_animation_callback(CartridgeRam& ram, std::span<const std::uint8_t> p1,
     std::span<const std::uint8_t> p2, std::uint32_t a6, std::uint32_t callback, std::uint32_t payload,
-    std::uint8_t bios_d00046, std::vector<LspcRegisterWrite>& lspc);
+    std::uint8_t bios_d00046, FrameList<LspcRegisterWrite>& lspc);
 
 // Both in attract_demo.inc. No value: the address is not one of theirs; false: it declined.
 std::optional<bool> run_demo_animation_callback(CartridgeRam& ram, std::span<const std::uint8_t> p1,
@@ -10286,7 +10358,7 @@ std::optional<bool> run_demo_animation_callback(CartridgeRam& ram, std::span<con
 // Opcode 0x14 callbacks run on work RAM between VM segments. A0 = payload. Unknown callbacks fail.
 bool run_animation_callback_in_work_ram(CartridgeRam& r, std::span<const std::uint8_t> p1, std::span<const std::uint8_t> p2,
     std::uint32_t a6, std::uint32_t callback, std::uint32_t payload, std::uint8_t bios_d00046,
-    std::vector<LspcRegisterWrite>& lspc) noexcept {
+    FrameList<LspcRegisterWrite>& lspc) noexcept {
     // What was drafted from the ROM goes first, as with the states; below is what that lacks.
     if (const auto handled = run_campaign_animation_callback(r, p1, p2, a6, callback, payload, bios_d00046, lspc)) return *handled;
     const auto byte = [&](std::uint32_t offset) -> std::uint8_t& { return r.bytes[a6 + offset - 0x00100000U]; };
@@ -11739,7 +11811,7 @@ struct EventScriptMachine {
             auto at = next(a0);
             if (!at) return std::nullopt;
             ram_write_u32(ram, 0x0010C33CU, sp);  // move.l A7,($433C,A5)
-            std::vector<std::uint32_t> candidates;
+            FrameList<std::uint32_t> candidates;
             for (;;) {
                 const auto c = u8(*at);
                 if (!c || !tick()) return std::nullopt;
@@ -12711,7 +12783,7 @@ JoinPromptHudActorResult run_join_prompt_hud_actor_in_work_ram(CartridgeRam& ram
 
 namespace {
 bool emit_fix_rect_writes(std::uint16_t vram, std::uint16_t tile, std::uint16_t width, std::uint16_t height,
-    std::vector<LspcRegisterWrite>& writes) {
+    FrameList<LspcRegisterWrite>& writes) {
     const auto fill = plan_fix_fill_rect(vram, tile, width, height);
     if (fill.trapped) return false;
     for (const auto& fw : fill.writes) {
@@ -12727,7 +12799,7 @@ bool emit_fix_rect_writes(std::uint16_t vram, std::uint16_t tile, std::uint16_t 
 }
 
 bool clear_fix_hud_08e598_in_work_ram(CartridgeRam& m, std::span<const std::uint8_t> p1_rom,
-    std::vector<LspcRegisterWrite>& writes) {
+    FrameList<LspcRegisterWrite>& writes) {
     m.bytes[0x11BCU] = 0U;
     if (!emit_fix_rect_writes(0x7021U, 0x0320U, 0x0026U, 0x001EU, writes)) return false;
     if (!emit_fix_rect_writes(0x701FU, 0x0000U, 0x0028U, 0x0001U, writes)) return false;
@@ -13490,7 +13562,7 @@ PlayerHudActorResult run_player_hud_actor_in_work_ram(CartridgeRam& ram, std::sp
     const auto byte = [&](std::uint32_t offset) -> std::uint8_t& { return r.bytes[actor_a6 + offset - 0x00100000U]; };
     const auto word = [&](std::uint32_t offset) { return ram_read_u16(r, actor_a6 + offset); };
     const auto hud_enabled = r.bytes[0x451FU + 0x8000U];
-    std::vector<LspcRegisterWrite> writes;
+    FrameList<LspcRegisterWrite> writes;
     const auto emit_fill_rect = [&](std::uint16_t vram, std::uint16_t tile, std::uint16_t w, std::uint16_t h) {
         const auto fill = plan_fix_fill_rect(vram, tile, w, h);
         if (fill.trapped) return false;
@@ -13897,7 +13969,7 @@ PlayerHudActorResult run_player_hud_actor_in_work_ram(CartridgeRam& ram, std::sp
     }
     if (!draw_hud_body) return out;
     if (hud_enabled != 0U) {
-        const auto put_chars = [&](const std::vector<FixLayerClearWrite>& chars) {
+        const auto put_chars = [&](const FrameList<FixLayerClearWrite>& chars) {
             for (const auto& c : chars) {
                 writes.push_back({0x003C0000U, c.vram_address});
                 writes.push_back({0x003C0002U, c.tile_word});
@@ -14733,7 +14805,7 @@ std::optional<std::uint32_t> tick_mission_actor_wait_in_work_ram(CartridgeRam& r
 }
 
 bool emit_scene_sprite_reset(CartridgeRam& r, const LspcSpriteConfigRunResult& config,
-                             std::vector<LspcRegisterWrite>& writes) noexcept {
+                             FrameList<LspcRegisterWrite>& writes) noexcept {
     StageLayerRamContext scene{r, {}, {}, [&writes](std::uint32_t address, std::uint16_t value) {
         if (address >= 0x003C0000U && address < 0x003C0010U) writes.push_back({address, value});
     }, nullptr};
@@ -14761,7 +14833,7 @@ bool emit_scene_sprite_reset(CartridgeRam& r, const LspcSpriteConfigRunResult& c
 }
 
 bool reset_scene_sprites_in_work_ram(CartridgeRam& r, std::span<const std::uint8_t> script,
-                                     std::vector<LspcRegisterWrite>& writes) noexcept {
+                                     FrameList<LspcRegisterWrite>& writes) noexcept {
     const auto config = run_lspc_sprite_config_script_in_work_ram(r, script, script.empty(), false);
     return config.valid && !config.trapped && emit_scene_sprite_reset(r, config, writes);
 }
@@ -14769,7 +14841,7 @@ bool reset_scene_sprites_in_work_ram(CartridgeRam& r, std::span<const std::uint8
 namespace {
 // P1 0x09B180: start the scene's camera script. $0028F2 (reset_scene_sprites_in_work_ram) comes first.
 bool start_scene_camera(CartridgeRam& r, std::span<const std::uint8_t> p1, std::span<const std::uint8_t> p2,
-                        std::uint32_t script, std::vector<LspcRegisterWrite>& writes) {
+                        std::uint32_t script, FrameList<LspcRegisterWrite>& writes) {
     StageLayerRamContext scene{r, p1, p2, [&](std::uint32_t address, std::uint16_t value) {
         if (address >= 0x003C0000U && address < 0x003C0010U) writes.push_back({address, value});
     }, nullptr};
@@ -14847,7 +14919,7 @@ MissionDirectorActorResult run_mission_actor_wait_actor_in_work_ram(CartridgeRam
     // Run stage-start initialization (P1 0x08F15A..0x08F24A) and its reset callees (0x08F078, 0x08F094, 0x08E598,
     // 0x092980, 0x0D3E06, 0x09F0B4, 0x09F1B6, 0x05D8FA, 0x00848E, 0x098996, 0x09283E, 0x09B180, 0x090678, 0x08FEE4).
     const auto emit_fix_rect = [&](std::uint16_t vram, std::uint16_t tile, std::uint16_t width, std::uint16_t height,
-        std::vector<LspcRegisterWrite>& writes) {
+        FrameList<LspcRegisterWrite>& writes) {
         const auto fill = plan_fix_fill_rect(vram, tile, width, height);
         if (fill.trapped) return false;
         for (const auto& fw : fill.writes) {
@@ -14861,7 +14933,7 @@ MissionDirectorActorResult run_mission_actor_wait_actor_in_work_ram(CartridgeRam
         }
         return true;
     };
-    const auto clear_fix_hud_08e598 = [&](CartridgeRam& m, std::vector<LspcRegisterWrite>& writes) {
+    const auto clear_fix_hud_08e598 = [&](CartridgeRam& m, FrameList<LspcRegisterWrite>& writes) {
         m.bytes[0x11BCU] = 0U;
         if (!emit_fix_rect(0x7021U, 0x0320U, 0x0026U, 0x001EU, writes)) return false;
         if (!emit_fix_rect(0x701FU, 0x0000U, 0x0028U, 0x0001U, writes)) return false;
@@ -14884,7 +14956,7 @@ MissionDirectorActorResult run_mission_actor_wait_actor_in_work_ram(CartridgeRam
         }
         return true;
     };
-    const auto run_area_init_08f182 = [&](CartridgeRam& m, std::vector<LspcRegisterWrite>& writes) {
+    const auto run_area_init_08f182 = [&](CartridgeRam& m, FrameList<LspcRegisterWrite>& writes) {
         const auto entry_addr = ram_read_u32(m, actor_a6 + 0x72U);   // the area record
         if (entry_addr + 0x16U > p1_rom.size()) return false;
         if (!reset_mission_state_08f094(m)) return false;
@@ -14929,7 +15001,7 @@ MissionDirectorActorResult run_mission_actor_wait_actor_in_work_ram(CartridgeRam
         m.bytes[actor_a6 + 0x71U - 0x00100000U] = 0xFFU;
         return true;
     };
-    const auto run_stage_init_08f15a = [&](CartridgeRam& m, std::vector<LspcRegisterWrite>& writes) {
+    const auto run_stage_init_08f15a = [&](CartridgeRam& m, FrameList<LspcRegisterWrite>& writes) {
         if (!reset_mission_state_08f078(m)) return false;
         if (!clear_fix_hud_08e598(m, writes)) return false;
         const auto stage = ram_read_u16(m, 0x0010C31EU);
@@ -14939,7 +15011,7 @@ MissionDirectorActorResult run_mission_actor_wait_actor_in_work_ram(CartridgeRam
         ram_write_u32(m, actor_a6 + 0x72U, *stage_table + static_cast<std::uint32_t>(area) * 0x16U);
         return run_area_init_08f182(m, writes);
     };
-    std::vector<LspcRegisterWrite> writes;
+    FrameList<LspcRegisterWrite> writes;
     // The next area of a stage (0x08F3EE..0x08F4AA). Each wait ends in the per-frame routine 0x08F95C.
     if (state == 0x0008F3EEU) {
         // The HUD off (0x098D8E), 0x10C313 = 0, area word + 1; unless the next area record names the tune playing (+0x7A) it
@@ -15235,7 +15307,7 @@ MissionDirectorActorResult run_mission_director_actor_in_work_ram(CartridgeRam& 
     if (ram_read_u32(r, actor_a6) != kMissionDirectorActorHandler) return out;
     const auto b = [&](std::uint32_t address) -> std::uint8_t& { return r.bytes[address - 0x00100000U]; };
     const auto active = [&](std::uint32_t object) { return ram_read_u32(r, object) != 0x0000214AU; };
-    std::vector<LspcRegisterWrite> lspc;
+    FrameList<LspcRegisterWrite> lspc;
     // 0x078B98: column-major fix block, then the 0x8200 address write.
     const auto block = [&](std::uint16_t vram, std::uint16_t tile, std::uint16_t width, std::uint16_t height) {
         const auto plan = plan_fix_draw_tile_block(vram, tile, width, height);
@@ -16111,7 +16183,7 @@ bool load_palette_slot_in_work_ram(CartridgeRam& r, std::span<const std::uint8_t
 // False means a path that is not translated (the caller discards `r`).
 namespace {
 bool run_player_post_frame_impl(CartridgeRam& r, std::span<const std::uint8_t> p1, std::span<const std::uint8_t> p2,
-    std::uint32_t a6, std::uint8_t bios_d00046, std::vector<LspcRegisterWrite>* lspc, bool skip_upper_body,
+    std::uint32_t a6, std::uint8_t bios_d00046, FrameList<LspcRegisterWrite>* lspc, bool skip_upper_body,
     bool* jumped_to_disembark) noexcept {
     const auto declined = [](diagnostics::Site site = diagnostics::Site::current()) {
         MSLUG_DETAIL_AT("player", "the player's post-frame declined", 0U, site);
@@ -16310,7 +16382,7 @@ bool run_player_post_frame_impl(CartridgeRam& r, std::span<const std::uint8_t> p
 }  // namespace
 
 bool run_player_post_frame_in_work_ram(CartridgeRam& r, std::span<const std::uint8_t> p1, std::span<const std::uint8_t> p2,
-    std::uint32_t a6, std::uint8_t bios_d00046, std::vector<LspcRegisterWrite>* lspc, bool skip_upper_body) noexcept {
+    std::uint32_t a6, std::uint8_t bios_d00046, FrameList<LspcRegisterWrite>* lspc, bool skip_upper_body) noexcept {
     return run_player_post_frame_impl(r, p1, p2, a6, bios_d00046, lspc, skip_upper_body, nullptr);
 }
 
@@ -34669,7 +34741,7 @@ AttachedPartActorResult run_attached_part_actor_in_work_ram(CartridgeRam& ram, s
 // Its fixed ROM script assigns no strips, so its reset only turns all sprites off.
 static bool run_score_scene_entry_in_work_ram(CartridgeRam& ram, std::span<const std::uint8_t> p1,
                                              std::span<const std::uint8_t> p2, std::uint32_t actor,
-                                             std::vector<LspcRegisterWrite>& writes) noexcept {
+                                             FrameList<LspcRegisterWrite>& writes) noexcept {
     constexpr std::array<std::uint8_t, 8> config{0U, 4U, 0U, 0U, 0U, 0U, 0U, 3U};
     const auto pool_address = [](std::uint32_t a) {
         return a >= 0x001015E4U && a <= 0x00105900U && (a & 1U) == 0U;
@@ -43595,6 +43667,7 @@ std::optional<ResultT> step_animation_vm_core_impl(
                 std::optional<ParentMotion> parent;
                 if (state.motion_has_parent)
                     parent = ParentMotion{state.parent_world_x, state.parent_world_y, state.parent_carry};
+                result.cycles += 56U + 8U + motion_refresh_cycles(node, parent.has_value(), state.motion_clock);
                 refresh_motion(node, parent, state.motion_clock);
                 put32(0x3CU, node.world_x); put32(0x40U, node.world_y);
                 put32(0x44U, node.previous_x); put32(0x48U, node.previous_y);

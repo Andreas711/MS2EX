@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mslug2/recomp/cartridge.h"
+#include "mslug2/recomp/frame_list.h"
 #include "mslug2/recomp/motion.h"
 #include <cstddef>
 #include <cstdint>
@@ -573,9 +574,9 @@ struct PlayerAnimationVmStepResult {
     bool carry{};
     std::uint32_t callback{};          // nonzero: yielded at this callback
     std::uint32_t callback_payload{};  // its A0 (script + 6)
-    std::vector<PlayerAnimationDrawCommand> draws{};
-    std::vector<PlayerAnimationFieldWrite> writes{};
-    std::vector<std::uint16_t> sound_requests{};
+    FrameList<PlayerAnimationDrawCommand> draws{};
+    FrameList<PlayerAnimationFieldWrite> writes{};
+    FrameList<std::uint16_t> sound_requests{};
     std::uint32_t opcodes_executed{};
     // The D0/D2 upper words at the end of the step, for the few callers whose next code swaps them. `d0_high` is set
     // once a draw (its X) or a `moveq` operand load replaced D0; until then D0's upper word is the caller's. A path
@@ -4086,7 +4087,7 @@ inline constexpr std::uint16_t kStageLayerLspcVisibleLimit = 0xA000U;
 
 struct StageMapClearRectVramPlan {
     std::uint16_t watchdog_kick_count = 0U;   // width columns (1 kick per column)
-    std::vector<StageLayerLspcWrite> writes;  // 2 writes (addr, 0) & (addr+1, 0) per cell
+    FrameList<StageLayerLspcWrite> writes;  // 2 writes (addr, 0) & (addr+1, 0) per cell
 };
 
 // P1 0x096D68..0x096DCD: clear a clipped width x height rectangle of SCB1 tiles to 0x0000.
@@ -4318,6 +4319,9 @@ std::optional<bool> draw_stage_layer_rect_in_work_ram(StageLayerRamContext& cont
     std::uint32_t layer_address, std::uint16_t raw_x_d0, std::uint16_t raw_y_d1, std::uint16_t width_d2,
     std::uint16_t height_d3, std::uint16_t ring_x_d4, std::uint16_t ring_y_d5);
 // The same with an explicit map descriptor in A1 (e.g. the 0x053606 overlay patch map 0x0531F6).
+// The 68000's cycles in it, through the RTS: map size, the layer's +0x2A, the map and the terrain bytes (0: none, -1: cleared).
+std::uint32_t stage_layer_rect_cycles(std::uint16_t columns, std::uint16_t rows, std::uint16_t base, std::uint32_t map,
+    std::uint32_t terrain, std::uint16_t raw_x_d0, std::uint16_t raw_y_d1, std::uint16_t width_d2, std::uint16_t height_d3) noexcept;
 std::optional<bool> draw_stage_layer_rect_with_descriptor_in_work_ram(StageLayerRamContext& context,
     std::uint32_t layer_address, std::uint32_t descriptor_a1, std::uint16_t raw_x_d0, std::uint16_t raw_y_d1,
     std::uint16_t width_d2, std::uint16_t height_d3, std::uint16_t ring_x_d4, std::uint16_t ring_y_d5);
@@ -4584,7 +4588,7 @@ struct ActorAnimationTickResult {
     bool ok = false;      // false: an untranslated opcode 0x14 callback, bad script, or a failed sprite submit
     bool carry = false;   // the 68000 carry: the script ended (or there is no script)
     std::uint32_t draws = 0U, sounds = 0U, callbacks = 0U;
-    std::vector<LspcRegisterWrite> lspc_writes{};   // made by translated callbacks (stage-map cell redraws)
+    FrameList<LspcRegisterWrite> lspc_writes{};   // made by translated callbacks (stage-map cell redraws)
     std::uint32_t failed_callback = 0U;   // diagnostics: the opcode 0x14 callback that declined, if any
     // Exit registers, as in PlayerAnimationVmStepResult: D0's upper word when the script replaced it, and whether
     // D0/D2 can still be accounted for at all.
@@ -4748,7 +4752,7 @@ struct NativeActorDispatchResult {
     bool ok = false;                // the translation ran and committed
     bool system_return = false;     // it ended in `jmp $C00444`: the cartridge gave the machine back to the system ROM
     std::uint32_t resume_actor_a6 = 0U;  // A6 when control is back at 0x002472
-    std::vector<LspcRegisterWrite> lspc_writes{};  // LSPC register writes made by the handler
+    FrameList<LspcRegisterWrite> lspc_writes{};  // LSPC register writes made by the handler
 };
 // Whether the actor went through P1 0x0023B0, so that nothing of its state is left to run. While it has children the original
 // (0x002372) leaves it in the list as a dead entry and resumes at itself; the ROM writes the handler 0x214A to (A6) only there.
@@ -4941,7 +4945,7 @@ std::optional<std::uint32_t> tick_mission_actor_wait_in_work_ram(CartridgeRam& r
 struct MissionDirectorActorResult {
     bool ok = false;
     bool needs_host = false;
-    std::vector<LspcRegisterWrite> lspc_writes;
+    FrameList<LspcRegisterWrite> lspc_writes;
 };
 MissionDirectorActorResult run_mission_director_actor_in_work_ram(CartridgeRam& ram,
     std::span<const std::uint8_t> p1_rom, std::span<const std::uint8_t> p2_rom, std::uint32_t actor_a6,
@@ -5048,7 +5052,7 @@ struct AttachedPartActorResult {
     bool ok = false;
     bool despawned = false;
     std::uint32_t resume_actor_a6 = 0U;
-    std::vector<LspcRegisterWrite> lspc_writes{};
+    FrameList<LspcRegisterWrite> lspc_writes{};
 };
 bool is_attached_part_actor_handler(std::uint32_t handler) noexcept;
 AttachedPartActorResult run_attached_part_actor_in_work_ram(CartridgeRam& ram, std::span<const std::uint8_t> p1_rom,
@@ -5062,7 +5066,7 @@ struct PlayerHudActorResult {
     bool ok = false;
     bool drew = false;
     std::uint32_t resume_actor_a6 = 0U;
-    std::vector<LspcRegisterWrite> lspc_writes{};
+    FrameList<LspcRegisterWrite> lspc_writes{};
 };
 PlayerHudActorResult run_player_hud_actor_in_work_ram(CartridgeRam& ram, std::span<const std::uint8_t> p1_rom,
     std::uint32_t actor_a6, std::span<const std::uint8_t> p2_rom = {},
@@ -5086,7 +5090,7 @@ PlayerHudActorResult run_player_hud_actor_in_work_ram(CartridgeRam& ram, std::sp
 // With `skip_upper_body` it starts at 0x094A5E instead (the parachute tick's entry): no 0x053606 cell redraw, +0x77
 // or upper-body state.
 bool run_player_post_frame_in_work_ram(CartridgeRam& r, std::span<const std::uint8_t> p1, std::span<const std::uint8_t> p2,
-    std::uint32_t a6, std::uint8_t bios_d00046, std::vector<LspcRegisterWrite>* lspc = nullptr,
+    std::uint32_t a6, std::uint8_t bios_d00046, FrameList<LspcRegisterWrite>* lspc = nullptr,
     bool skip_upper_body = false) noexcept;
 
 // The player (0x101494 / 0x10153C): translated lower-body states, each followed by the post-frame 0x094A30.
@@ -5098,7 +5102,7 @@ struct PlayerActorResult {
     bool ok = false;
     bool despawned = false;
     std::uint32_t resume_actor_a6 = 0U;
-    std::vector<LspcRegisterWrite> lspc_writes{};
+    FrameList<LspcRegisterWrite> lspc_writes{};
 };
 PlayerActorResult run_player_actor_in_work_ram(CartridgeRam& ram, std::span<const std::uint8_t> p1_rom,
     std::span<const std::uint8_t> p2_rom, std::uint32_t actor_a6, std::uint8_t bios_d00046) noexcept;
@@ -5109,7 +5113,7 @@ struct JoinPromptHudActorResult {
     bool drew = false;
     bool erased = false;
     std::uint32_t resume_actor_a6 = 0U;
-    std::vector<LspcRegisterWrite> lspc_writes{};
+    FrameList<LspcRegisterWrite> lspc_writes{};
 };
 JoinPromptHudActorResult run_join_prompt_hud_actor_in_work_ram(CartridgeRam& ram, std::span<const std::uint8_t> p1_rom,
     std::uint32_t actor_a6, const std::optional<std::array<std::uint8_t, 2>>& bios_credits_d00034) noexcept;
@@ -5126,7 +5130,7 @@ struct CreditDisplayActorResult {
     bool system_return = false;     // left through SYSTEM_RETURN 0xC00444 (0x08E7B4, 0x08E952, 0x08ECE8)
     bool drew = false;
     std::uint32_t resume_actor_a6 = 0U;
-    std::vector<LspcRegisterWrite> lspc_writes{};
+    FrameList<LspcRegisterWrite> lspc_writes{};
 };
 CreditDisplayActorResult run_credit_display_actor_in_work_ram(CartridgeRam& ram, std::span<const std::uint8_t> p1_rom,
     std::uint32_t actor_a6, const NativeActorHost& host, std::span<const std::uint8_t> p2_rom = {}) noexcept;
@@ -5282,7 +5286,7 @@ struct NativeActorSegmentResult {
     std::uint32_t returned_actor_a6 = 0U; // Cursor from which to resume the original continuation.
     std::uint32_t next_actor_a6 = 0U;
     std::uint32_t next_handler = 0U;
-    std::vector<LspcRegisterWrite> lspc_writes{};
+    FrameList<LspcRegisterWrite> lspc_writes{};
 };
 
 struct NativeFrameVideoWrite;
@@ -6375,7 +6379,7 @@ struct LspcSpriteConfigRunResult {
     bool valid = false;
     bool trapped = false;
     std::array<std::uint32_t, 3> reset_calls{};
-    std::vector<LspcSpriteConfigEntryAction> actions{};
+    FrameList<LspcSpriteConfigEntryAction> actions{};
     std::uint16_t remaining_count_d0 = 0U;
     std::uint16_t remaining_start_d1 = 0U;
     std::uint16_t remaining_end_d2 = 0U;
@@ -6431,13 +6435,13 @@ LspcSpriteConfigRunResult run_lspc_sprite_config_script_in_work_ram(
 bool emit_scene_sprite_reset(
     CartridgeRam& ram,
     const LspcSpriteConfigRunResult& config,
-    std::vector<LspcRegisterWrite>& writes) noexcept;
+    FrameList<LspcRegisterWrite>& writes) noexcept;
 
 // P1 0x0028F2 as a scene calls it: the script run and its display writes. False on a trap or a bad script.
 bool reset_scene_sprites_in_work_ram(
     CartridgeRam& ram,
     std::span<const std::uint8_t> script_bytes,
-    std::vector<LspcRegisterWrite>& writes) noexcept;
+    FrameList<LspcRegisterWrite>& writes) noexcept;
 
 // P1 0x00298C..0x0029B5: plan SCB1 32K-word VRAM clear and run null-script LSPC pool reset.
 LspcClearVramAndResetResult clear_lspc_vram_and_reset_sprite_pool_in_work_ram(
@@ -7055,7 +7059,7 @@ struct MenuFixRectClearPlan {
     std::uint16_t start_vram = 0U;
     std::uint8_t width = 0U;
     std::uint8_t height = 0U;
-    std::vector<FixLayerClearWrite> writes{};
+    FrameList<FixLayerClearWrite> writes{};
 };
 
 struct MenuWindowOrigin {
@@ -7308,7 +7312,7 @@ struct FixTileBlockPlan {
     bool trapped = false;
     std::uint16_t final_vram_d0 = 0U;
     std::uint16_t final_tile_d1 = 0U;
-    std::vector<FixLayerClearWrite> writes{};
+    FrameList<FixLayerClearWrite> writes{};
 };
 
 struct FixCharWritePlan {
@@ -7320,8 +7324,8 @@ struct FixCharWritePlan {
 struct FixHexFormatPlan {
     std::uint16_t next_vram_d0 = 0U;
     std::uint32_t next_source_offset = 0U;
-    std::string text{};
-    std::vector<FixLayerClearWrite> writes{};
+    FrameText text{};
+    FrameList<FixLayerClearWrite> writes{};
 };
 
 struct MenuWindowBorderDrawPlan {
@@ -7331,7 +7335,7 @@ struct MenuWindowBorderDrawPlan {
     std::uint16_t start_vram = 0U;
     std::uint8_t width = 0U;
     std::uint8_t drawn_height = 0U;
-    std::vector<FixLayerClearWrite> writes{};
+    FrameList<FixLayerClearWrite> writes{};
 };
 
 struct MenuStringDrawCall {
@@ -7351,9 +7355,9 @@ struct MenuWindowItemsDrawPlan {
     bool valid = false;
     std::uint32_t window_address = 0U;
     std::optional<MenuStringDrawCall> title_draw{};
-    std::vector<MenuStringDrawCall> item_draws{};
-    std::vector<FixLayerClearWrite> divider_writes{};
-    std::vector<MenuItemDrawEvent> item_events{};
+    FrameList<MenuStringDrawCall> item_draws{};
+    FrameList<FixLayerClearWrite> divider_writes{};
+    FrameList<MenuItemDrawEvent> item_events{};
 };
 
 // P1 0x078C8E..0x078C9F: read the 17-character Fix hex digit + space ASCII LUT ("0123456789ABCDEF ").
@@ -7455,8 +7459,8 @@ struct FixStringFormatPlan {
     std::uint16_t next_vram_d0 = 0U;
     std::uint16_t final_line_start_d3 = 0U;
     std::uint16_t final_attr_d1 = 0U;
-    std::string text{};
-    std::vector<FixLayerClearWrite> writes{};
+    FrameText text{};
+    FrameList<FixLayerClearWrite> writes{};
     std::size_t end_offset{};   // of the terminator
 };
 
@@ -7763,7 +7767,7 @@ struct LspcStageSpritesResult {
     std::optional<std::uint32_t> d2_out{};      // absent when there was nothing to sort (D2 is unchanged)
     std::optional<std::uint32_t> returned_d0{}; // absent while the original waits on the other buffer
     std::uint32_t d0_after_wait = 0U;           // what it will be then
-    std::vector<LspcVramWrite> vram_writes{};
+    FrameList<LspcVramWrite> vram_writes{};
 };
 
 struct LspcVblankFlushSpritesResult {
@@ -7775,7 +7779,7 @@ struct LspcVblankFlushSpritesResult {
     std::uint16_t scb1_uploaded_columns = 0U;
     std::uint16_t trailing_scb3_cleared = 0U;
     std::uint8_t d5_low_byte_out = 0U;
-    std::vector<LspcVramWrite> vram_writes{};
+    FrameList<LspcVramWrite> vram_writes{};
 };
 
 // P1 0x07EC2C..0x07F9C3: quicksort active sprite list, pre-stage SCB1 columns below prev_cursor, mark buffer ready, and flip.
@@ -7976,7 +7980,7 @@ struct FixExtendedCharDrawPlan {
     std::size_t next_string_offset = 0U;
     std::uint16_t next_vram_d0 = 0U;
     std::uint16_t effective_palette_d1 = 0U;
-    std::vector<FixLayerClearWrite> writes{};
+    FrameList<FixLayerClearWrite> writes{};
 };
 
 // P1 0x07905C..0x079079 (+ data 0x078FFC..0x07905B): load static Fix palettes and tint slot 15 (pal 1, weight 12).
@@ -8049,7 +8053,7 @@ struct FixRectFillPlan {
     bool reset_vram_mod = false;
     std::uint16_t final_vram_mod = 0U;
     bool wrote_tail_8200 = false;
-    std::vector<FixLayerClearWrite> writes{};
+    FrameList<FixLayerClearWrite> writes{};
 };
 
 // P1 0x0786AC..0x0786E3: initialize demo state (disabled), default auto-repeat timing, and all input buffers.
@@ -8264,8 +8268,8 @@ struct AesOptionItemResult {
     std::uint16_t draw_vram = 0U;
     std::uint16_t draw_attr = 0U;
     std::uint32_t label_rom_address = 0U;
-    std::string drawn_text{};
-    std::vector<FixLayerClearWrite> writes{};
+    FrameText drawn_text{};
+    FrameList<FixLayerClearWrite> writes{};
 };
 
 struct AesMainMenuActorInitResult {
@@ -8473,8 +8477,8 @@ struct AesStageSelectItemResult {
     std::uint32_t stage_commit_callee = 0U;
     std::uint16_t dim_vram = 0U;
     std::uint16_t dim_attr = 0U;
-    std::string dimmed_text{};
-    std::vector<FixLayerClearWrite> writes{};
+    FrameText dimmed_text{};
+    FrameList<FixLayerClearWrite> writes{};
 };
 
 struct AesCardSubActorResult {
@@ -8637,8 +8641,8 @@ struct MvsCautionActorStepResult {
     std::uint16_t freed_palette_slots = 0U;
     std::uint16_t loaded_palette_entries = 0U;
     PaletteRgbFadeStartResult fade{};
-    std::vector<FixRectFillPlan> border_fills;
-    std::vector<FixTileBlockPlan> text_blocks;
+    FrameList<FixRectFillPlan> border_fills;
+    FrameList<FixTileBlockPlan> text_blocks;
     bool fell_through_to_wait = false;
     bool fell_through_to_fade_out = false;
     bool exited = false;
@@ -9006,7 +9010,7 @@ struct CombatHurtboxRegisterResult {
     std::uint32_t pool_base_address = 0U;
     std::uint16_t boxes_processed = 0U;
     std::uint16_t slots_allocated = 0U;
-    std::vector<CombatDebugHitboxCornersPlan> debug_corner_plans;
+    FrameList<CombatDebugHitboxCornersPlan> debug_corner_plans;
 };
 
 struct InteractionRegistryRegisterResult {
@@ -9138,7 +9142,7 @@ struct CombatAttackDispatchResult {
     std::uint16_t kills_count = 0U;
     std::uint16_t density_splats = 0U;
     std::optional<CombatDebugHitboxCornersPlan> debug_corner_plan;
-    std::vector<CombatScoreAwardHandoff> score_handoffs;
+    FrameList<CombatScoreAwardHandoff> score_handoffs;
     // D2/D3 as 0x077F98 leaves them (later code such as the water query 0x098770 reads them): the box words loaded
     // by movem.w, the span arithmetic of 0x077F98 / 0x077CC0 and the paired column scan. Unknown after a hit that
     // reached the damage path.
@@ -9326,7 +9330,7 @@ struct TitleLogoLetterFlyTickResult {
     std::uint16_t sound_request = 0U;
     std::optional<SoundRequestResult> sound_result;
     std::uint16_t sparkles_spawned = 0U;
-    std::vector<std::uint32_t> spawned_sparkle_actors;
+    FrameList<std::uint32_t> spawned_sparkle_actors;
     bool notified_parent = false;
     std::uint32_t next_handler = 0U;
 };
@@ -9721,7 +9725,7 @@ struct OrdnanceInitResult {
     std::uint32_t hp_lookup_callee = 0U;
     std::uint32_t hp_table_a0 = 0U;
     std::uint16_t assigned_hp_4e = 0U;
-    std::vector<ActorPaletteSlotAllocationResult> palette_allocs;
+    FrameList<ActorPaletteSlotAllocationResult> palette_allocs;
     OrdnanceTickResult first_tick{};
 };
 
@@ -9868,7 +9872,7 @@ struct ArcGrenadeTickResult {
 
 struct ArcGrenadeInitResult {
     bool valid = false;
-    std::vector<ActorPaletteSlotAllocationResult> palette_allocs;
+    FrameList<ActorPaletteSlotAllocationResult> palette_allocs;
     bool flipped_facing_for_type = false;
     PlayerTargetSelectionResult target_selection{};
     std::uint16_t arc_vy_param_d1 = 0U;
@@ -9903,7 +9907,7 @@ struct LandmineTickResult {
 
 struct LandmineInitResult {
     bool valid = false;
-    std::vector<ActorPaletteSlotAllocationResult> palette_allocs;
+    FrameList<ActorPaletteSlotAllocationResult> palette_allocs;
     LandmineTickResult first_tick{};
 };
 
@@ -10112,7 +10116,7 @@ std::optional<StageMapDescriptor> parse_stage_map(std::span<const std::uint8_t> 
                                                   std::size_t offset, std::size_t p2_size) noexcept;
 
 // Read big-endian three-word entries through the 0xFFFF slot terminator.
-std::optional<std::vector<StagePaletteEntry>> parse_stage_palettes(std::span<const std::uint8_t> p1,
+std::optional<FrameList<StagePaletteEntry>> parse_stage_palettes(std::span<const std::uint8_t> p1,
                                                                    std::size_t offset);
 
 // Read one of the verified 0x600 master palettes and apply the original
@@ -10136,18 +10140,18 @@ std::optional<StageClip> clip_stage_rect(std::uint16_t raw_x, std::uint16_t raw_
 // cells rather than writes to hardware. column_offsets holds the 64-byte
 // original per-column table; only even entries are used. Unsupported or
 // out-of-bounds input produces no plan, rather than partial output.
-std::optional<std::vector<StageDrawCell>> plan_stage_cells(std::span<const std::uint8_t> p2,
+std::optional<FrameList<StageDrawCell>> plan_stage_cells(std::span<const std::uint8_t> p2,
     const StageMapDescriptor& map, const StageClip& clip, std::uint16_t sprite_base,
     std::span<const std::uint8_t> column_offsets, std::uint8_t row_bias);
 
 // P1 0x096DCE..0x096E37: plan the non-null, non-sentinel auxiliary
 // terrain upload. Offsets are relative to the terrain object, not RAM addresses.
-std::optional<std::vector<StageTerrainByte>> plan_stage_terrain(
+std::optional<FrameList<StageTerrainByte>> plan_stage_terrain(
     std::span<const std::uint8_t> p2, const StageMapDescriptor& map, const StageClip& clip);
 
 // P1 0x096E3C..0x096E6F: the auxiliary -1 sentinel clears the same grid
 // cells. Returned offsets are relative to the terrain object and receive zero.
-std::optional<std::vector<std::uint16_t>> plan_stage_terrain_clear(
+std::optional<FrameList<std::uint16_t>> plan_stage_terrain_clear(
     const StageMapDescriptor& map, const StageClip& clip);
 
 // Apply a validated upload to the 4,096-byte terrain grid. Invalid plans are
@@ -10182,7 +10186,7 @@ std::optional<TerrainOverlayWindow> prepare_terrain_overlay(std::uint16_t actor_
 
 // P1 0x09B6C6..0x09B74F: plan a bounded rectangle of terrain edits,
 // including window clipping and the overwrite mask. The input grid is unchanged.
-std::optional<std::vector<TerrainOverlayByte>> plan_terrain_overlay(std::span<const std::uint8_t> grid,
+std::optional<FrameList<TerrainOverlayByte>> plan_terrain_overlay(std::span<const std::uint8_t> grid,
     const TerrainOverlayWindow& window, std::span<const std::uint8_t> metadata);
 // Apply an overlay plan only if all offsets and expected prior bytes match.
 // The grid remains unchanged on failure.

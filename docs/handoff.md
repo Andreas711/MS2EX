@@ -8,6 +8,43 @@ The display mismatch of 2026-12-23 is resolved and its task list outdated. **The
 The old slope-melee and upper-body recordings remain available as regression
 coverage. Neither is assigned as an active bug.
 
+### 2026-12-31: a new renderer and a new sound (branch `engine/renderer-and-sound`, not released)
+
+`--new-renderer`, `--light`, `--tube`, `--new-sound`, `--music`, `--effects`, `--room`, `--soft-samples`, and the same in the menu. Off by default. What they do, how they work and their limits: [new-engine.md](new-engine.md).
+
+- Outside the core except for one read-only question, `SoundDriver::voices_of_songs`. `Ym2610::render` can write down its voices; without a log it does what it did. The HAL is unchanged.
+- `MovingPicture::draw` and `read_scene` share how pieces are found (`visit_pieces`), so that one cannot forget what the other has.
+- SDL 3.2.8 ignores where the picture begins in the first drawing of a new renderer: `set_presentation` sets the viewport as well. That also corrects the first picture of the usual renderer.
+- **Checked:** `check_engine.py` (28,800 pictures and 14,400 periods of sound), all unit tests, `dev.py verify`, `check_display_renderer.py`, `check_sound_driver.py`, `check_smooth_display.py` with and without `--wide`,
+  `check_mods.py`, `check_online_game.py`, `check_four_players.py`, `check_power_on.py`, `check_full_play.py` for all missions. Two real programs online with different renderers. Android's library builds; on Linux the changed files compile with GCC.
+- **The first version of the new sound was a mistake:** its filter for the samples was always on and took away 8 to 15 dB above 9.5 kHz, which sounds like a low bit rate. Now nothing changes the sound unless chosen: the filter is the
+  option **Soft samples**, the echo begins at 0, and instead of a limiter with 0.2 s of recovery only peaks are rounded. `check_engine.py` compares the strength above 9.5 kHz as well.
+- **Not tried:** the sound by ear and long play by a person, other graphics cards, Linux and Vulkan there, a card that really gives up during play.
+- **Found on the way and closed, a fault of the comparison:** `check_full_play.py --missions 5 --seed 9` differed in one byte, the credit digit in the corner (`VRAM 0x747D`) in logic frame 2.651. The script changes the controls at the frame
+  root's wait. In frame 2.650 that wait began in line 42 of the picture, after the VBlank interrupt of the same period had read the coin slot (line 37). So MAME counted the coin in the next interrupt, when the next frame had drawn the
+  credits. `display_probe follow` gave native play the new controls for the interrupt before, and native play showed the digit one frame early. The same with a Start: 755 bytes. Now that interrupt gets the controls from before the wait
+  (`run_period`, `at_vblank`, for this tool only). The game's code and play are unchanged. `check_full_play.py --coins` has both cases (`late_coin`, `late_start`).
+- `check_system_return.py` could stop with a Python error on new recordings: when the machine restarts at power-on, the first copy of `reference_system_return.lua` wrote the rest of its lines into the file of the second. Now it writes each line at once.
+
+### 2026-12-31: new games compared, no heap in the frame path, the slowdown beside the rebels (same branch, not released)
+
+- **Accuracy:** twelve random games that were never played before, all missions, `--seed 1231 --players 2` and `--seed 1232`: 204,025 of 204,025 logic frames equal MAME's. With the final code
+  again Missions 3 and 6 of seed 1232, Missions 1, 2, 4 and 5 of `--seed 1240 --frames 8000` and Mission 1 of `--seed 1250`: all exact. Then all six missions of `--seed 1251`: 102,013 of 102,013, and with the model's own lengths each mission takes the original's time to within 0.06 %, with 99.0 to 100 % of the frames at the right length.
+- **No heap:** a period took 8 to 13 requests, up to 110 in one, nearly all for lists in the core. They are `FrameList` now (`recomp/frame_list.h`), whose memory is kept. `heap_probe` plays a mission twice: the second time without a single
+  request, in all missions, also for 9,000 periods. The smooth and the wide display ask for nothing either (`heap_probe ... smooth`, `wide`). Not covered: the larger `std::function` objects that GCC's and Clang's libraries may put on the heap. The store keeps about 700 KB, too much for an RP2350
+  ([runtime-plan.md](runtime-plan.md)).
+- **Slowdown:** seed 1232 had only 80 % of Mission 6's frames at the right length. The player stood beside sunbathing rebels, whose cost was one average. Their code counts its cycles now, and so do the routines that they share with many others: is a
+  player there, is one in reach, has the actor left the screen (`0x0022D4`, `0x0032A8`, `0x003400`, `0x003462`, `0x0030B2`, `0x003170`, `0x078678`, `0x08C6B6`, `0x08C848`, `0x08FC02`, `0x092882`, `0x09F1BC`). `check_branches.py --shared`
+  compares each with MAME. It also found the scripts' calls of `0x04A606` 408 cycles short. The table was made again; 20 games are as good as before or better, one stuck game lost 1.5 points ("Original pacing" in [runtime-plan.md](runtime-plan.md) says why). The game's logic is unchanged.
+  The figure of `check_full_play.py` was misleading besides: it went on comparing lengths after the two games had parted. Now it scores only frames that are still the same, and prints the difference in time: at most 0.23 % in these two games.
+- **Mission 1 was too short with the slowdown,** by up to 0.73 % (`--seed 1240 --frames 8000`). Four things were not counted: the path scripts (`0x010DEC`, `0x011018`), a second native copy of the map drawing (`0x096C62`, called by `0x0A12BA`), the heat shimmer's
+  part of the VBlank interrupt (`0x0537EC`), and 15 cycles of every raster interrupt. The table was made again with that game among its sources. The five recorded games of Mission 1 are now between 0.06 % short and 0.08 % long; `m1_1250`, played
+  afterwards and kept out of the table, has exactly the original's 18,915 periods, with 98.7 % of the frames at the right length. Played on with the model's own lengths, seed 1240 went from 97.6 to 99.2 % (0.03 % short), seed 1250 has 98.8 % (0.02 % short). What is left there, in case somebody wants the rest: the start prompt (`0x099062`) writes its text uncounted, up to 6,200 cycles in one frame of 64.
+- **Online:** a slowdown that differs gives another game from the same controls, so `kVersion` is 2. This branch and 0.3.0 refuse each other with a message. `check_online_game.py` gives its two real programs more time, since a
+  busy computer made them miss the old limit.
+- **Found on the way, a quirk of the original:** when the display list is full, `0x07A87E` returns without switching P2's bank back. The original then reads scripts in the second bank from the first and would run its random numbers from there. That
+  needs more than 256 sprites or 380 columns of tiles in a frame; no game has come there. Native scripts and random numbers go on with the right bank; the map's upload follows the number at `0x100014`, as the original's would. `check_branches.py` lists such made-up cases as "the original loses its ROM bank", also when the work RAM image comes from after such a frame.
+
 ### 2026-12-31: faults looked for, and speed (after 0.3.0, not released)
 
 Read again, compiled with AddressSanitizer, given broken files and packets, and measured. The game's own code (`src/recomp`) is unchanged.
@@ -31,8 +68,7 @@ else the same (0.23 ms). `ReferenceRenderer` draws a tile's 16 pixels at once, `
 - Android's library builds. On Linux the changed files compile with GCC and `archive_tests` passes; the whole program was not built there.
 - **Not tried:** a real driver crash and a real second screen (`window_tests` sends SDL's events), the packets' path to a real name server.
 
-**Known and left:** a period takes about 11 small pieces of heap memory (1.6 KB), nearly all for `lspc_writes` lists in the core; against the rule of the runtime plan, and about 0.1 % of the time. Leaving while
-the other player is still being called lets that one wait up to 20 seconds.
+**Known and left:** leaving while the other player is still being called lets that one wait up to 20 seconds.
 
 ### 2026-12-31: the menu with all options
 

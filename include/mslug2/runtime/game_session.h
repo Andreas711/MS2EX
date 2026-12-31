@@ -161,11 +161,15 @@ public:
 
     // Runs one display period with these controls and draws it. After a stop the game is frozen: the call that stopped
     // still draws its period, later ones leave `frame` unchanged.
-    void run_period(const hal::PadState& input, hal::FrameBuffer& frame);
+    // Reference tooling only: `at_vblank` is what the VBlank interrupt sees (coins, Start) if the controls change between it
+    // and the logic frame that begins after it.
+    void run_period(const hal::PadState& input, hal::FrameBuffer& frame, const hal::PadState* at_vblank = nullptr);
     // The sound of the last period; empty after a stop and without the sound ROMs.
     std::span<const hal::AudioSample> sound() const { return sound_.samples(); }
     // The bytes that the game and the system ROM wrote to the sound port in that period.
     std::span<const std::uint8_t> sound_commands() const { return sound_.commands(); }
+    // SoundSystem::log_voices. The log must outlive the session or be taken away.
+    void log_voices(VoiceLog* log) { sound_.log_voices(log); }
 
     bool stopped() const { return stop_.stage != recomp::NativeFrameStage::none; }
     const SessionStop& stop() const { return stop_; }
@@ -180,7 +184,7 @@ public:
     std::uint8_t credits_bcd() const { return coins_.credits[0]; }
 
 private:
-    void play_period(const hal::PadState& input, hal::FrameBuffer& frame);
+    void play_period(const hal::PadState& input, hal::FrameBuffer& frame, const hal::PadState* at_vblank);
     void leave_cartridge(bool returned);
     void run_system_period(const hal::PadState& input);
     bool run_vblank(const hal::PadState& input);

@@ -5517,7 +5517,7 @@ static int handle_batch2b_mamediff(
     const std::string& p2_path,
     WriteRamFn&& write_ram_out) {
     using namespace mslug2::recomp;
-    const auto write_lspc_vram_out = [](const char* path, const std::vector<LspcVramWrite>& writes) -> bool {
+    const auto write_lspc_vram_out = [](const char* path, const FrameList<LspcVramWrite>& writes) -> bool {
         std::ofstream f{path, std::ios::binary | std::ios::trunc};
         if (!f.good()) return false;
         for (const auto& w : writes) {
@@ -5531,7 +5531,7 @@ static int handle_batch2b_mamediff(
         }
         return f.good();
     };
-    const auto write_fix_vram_out = [](const char* path, const std::vector<FixLayerClearWrite>& writes) -> bool {
+    const auto write_fix_vram_out = [](const char* path, const FrameList<FixLayerClearWrite>& writes) -> bool {
         std::ofstream f{path, std::ios::binary | std::ios::trunc};
         if (!f.good()) return false;
         for (const auto& w : writes) {
@@ -5605,7 +5605,7 @@ static int handle_batch2b_mamediff(
         const auto plan = plan_fix_fill_rect(
             static_cast<std::uint16_t>(vram), static_cast<std::uint16_t>(tile),
             static_cast<std::uint16_t>(w), static_cast<std::uint16_t>(h));
-        std::vector<FixLayerClearWrite> all_w = plan.writes;
+        FrameList<FixLayerClearWrite> all_w = plan.writes;
         if (plan.wrote_tail_8200) all_w.push_back(FixLayerClearWrite{0x8200U, 0x0000U});
         if (!write_ram_out() || !write_fix_vram_out(argv[7], all_w)) return EXIT_FAILURE;
         std::cout << std::hex << "trapped=" << (plan.trapped ? 1U : 0U) << " d0=" << plan.next_vram_d0 << '\n';
@@ -5629,7 +5629,7 @@ static int handle_batch2b_mamediff(
             !mamediff_parse_hex(argv[10], 0xFFU, ch)) return EXIT_FAILURE;
         const auto plan = plan_fix_draw_char_ascii(
             static_cast<std::uint16_t>(vram), static_cast<std::uint16_t>(attr), static_cast<std::uint8_t>(ch));
-        std::vector<FixLayerClearWrite> w{FixLayerClearWrite{plan.vram_address, plan.tile_word}};
+        FrameList<FixLayerClearWrite> w{FixLayerClearWrite{plan.vram_address, plan.tile_word}};
         if (!write_ram_out() || !write_fix_vram_out(argv[7], w)) return EXIT_FAILURE;
         std::cout << std::hex << "d0=" << plan.next_vram_d0 << '\n';
         return EXIT_SUCCESS;
@@ -5778,7 +5778,7 @@ static int handle_batch2b_mamediff(
         std::uint32_t ctx = 0U;
         if (!mamediff_parse_hex(argv[8], 0xFFFFFFU, ctx)) return EXIT_FAILURE;
         const auto step = step_fix_printf_char_in_work_ram(ram, p1_rom, ctx);
-        std::vector<FixLayerClearWrite> w;
+        FrameList<FixLayerClearWrite> w;
         if (step.emitted) w.push_back(step.write);
         if (!write_ram_out() || !write_fix_vram_out(argv[7], w)) return EXIT_FAILURE;
         std::cout << "carry=" << (step.done_carry ? 1U : 0U) << '\n';
@@ -5834,7 +5834,7 @@ static int handle_batch2b_mamediff(
 
     if (op == "menu_erase_cursor" && argc == 8) {
         const auto plan = plan_menu_erase_cursor_arrow_in_work_ram(ram);
-        std::vector<FixLayerClearWrite> w;
+        FrameList<FixLayerClearWrite> w;
         if (plan.erased) {
             const auto cw0 = plan_fix_draw_char_ascii(plan.saved_vram_d0, plan.attr_d1, plan.char_d2);
             const auto cw1 = plan_fix_draw_char_ascii(cw0.next_vram_d0, plan.attr_d1, plan.char_d2);
@@ -5846,7 +5846,7 @@ static int handle_batch2b_mamediff(
     }
     if (op == "menu_draw_cursor" && argc == 8) {
         const auto plan = plan_menu_draw_cursor_arrow_in_work_ram(ram);
-        std::vector<FixLayerClearWrite> w;
+        FrameList<FixLayerClearWrite> w;
         if (plan.valid) {
             const auto blk = plan_fix_draw_tile_block(plan.vram_d0, plan.tile_attr_d1, plan.width_d2, plan.height_d3);
             w = blk.writes;

@@ -10,8 +10,8 @@ this page:
 
 | Page | |
 | :--- | :--- |
-| **Picture** | Smooth movement, wide picture, full screen, the window's size, touch controls |
-| **Sound** | Off and on, volume |
+| **Picture** | Smooth movement, wide picture, the [new renderer](new-engine.md) with light and picture tube, full screen, the window's size, touch controls |
+| **Sound** | Off and on, volume, the [new sound](new-engine.md) with music and effects apart |
 | **Game** | Slowdown, what comes first, and the operator's settings |
 | **Keys of player 1**, **of player 2**, **Other keys** | Choose a line, press **Enter** and then the new key. A key that did something else gets the old one. With the mod for four players there are pages for players 3 and 4, too |
 | **Gamepad** | The same for the buttons of all gamepads. The directions stay on the D-pad and the left stick. **First gamepad of** says whether the gamepad that was connected first is player 1's, like the keyboard, or player 2's |
@@ -48,8 +48,10 @@ the arcade board leaves on the screen.
 | `--no-slowdown`, `--slowdown` | Steady speed even where the original slowed down (**F3**) |
 | `--smooth`, `--no-smooth`, `--rate N` | [Smooth movement](smooth-display.md) (**F7**) |
 | `--wide`, `--no-wide` | [Wide picture](widescreen.md) (**F9**) |
+| `--new-renderer`, `--light`, `--tube` | Experimental: [the graphics card draws the picture](new-engine.md), if wanted with light and like an arcade screen |
 | `--full-screen`, `--scale N` | Fill the screen (**F11**), or a window of so many times 320 x 224 |
 | `--volume N` | 0 to 100 percent |
+| `--new-sound`, `--music N`, `--effects N`, `--room N`, `--soft-samples` | Experimental: the [new sound](new-engine.md), with volumes of music and effects and an echo in percent, and softer samples |
 | `--silent` | No sound |
 | `--touch` | The controls of the [Android app](android.md) on a computer, for the mouse or a touch screen |
 

@@ -355,7 +355,7 @@ int stage_video() {
         }
         const std::vector<std::uint8_t> hi_bytes{'H', 'I', 0U};
         const auto esc_pad = plan_fix_draw_escaped_string_padded(hi_bytes, 0U, 0x7040U, 0x0003U, 5U);
-        if (!esc_pad.valid || esc_pad.text != std::string("HI\0\0\0", 5) || esc_pad.writes.size() != 5U) {
+        if (!esc_pad.valid || esc_pad.text != FrameText("HI\0\0\0", 5) || esc_pad.writes.size() != 5U) {
             return stage_failure(__FILE__, __LINE__);
         }
 

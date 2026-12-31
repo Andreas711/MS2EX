@@ -18,8 +18,7 @@
 //
 // External inputs (the BIOS's work-RAM writes, input ports, the sound reply byte, the LSPC mode word) come
 // from the host. The lockstep check supplies them from a MAME trace; the runtime will supply them from
-// the HAL. This layer still uses std::function and std::vector through the routines it composes; M2
-// removes heap use from the frame path.
+// the HAL. The lists that the routines build on the way keep their memory (frame_list.h).
 
 #include "mslug2/recomp/stage_data.h"
 

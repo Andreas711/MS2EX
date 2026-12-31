@@ -221,7 +221,7 @@ MovingPicture::View MovingPicture::best_view(const Moves& moves, int width, int 
 void MovingPicture::draw(const Moves& moves, std::span<const Extra> extra, View view, int scale, int first, int last, std::span<std::uint32_t> out) const {
     scale = std::clamp(scale, 1, kMaxScale);
     view.wide = view.wide && wide_;
-    const bool continued = view.wide && view.continued && ends_[0].place >= 0 && ends_[1].place >= 0;
+    const bool continued = continues(view);
     const auto width = static_cast<std::size_t>(view.width);
     // A few lines at a time, all sprites in each: what is painted over again and again then stays in the processor's cache.
     const int band = std::max(kBandPixels / std::max(view.width, 1), 1);
@@ -250,6 +250,12 @@ void MovingPicture::draw(const Moves& moves, std::span<const Extra> extra, View 
         if (count == pieces.size()) paint(false);
         pieces[count++] = {&picture, begin, end, x, y};
     };
+    visit_pieces(moves, extra, view, continued, add);
+    paint(true);
+}
+
+template <typename Add>
+void MovingPicture::visit_pieces(const Moves& moves, std::span<const Extra> extra, View view, bool continued, Add&& add) const {
     const auto add_place = [&](std::size_t place) {
         for (const auto& other : extra)
             if (other.behind == place && other.other != nullptr) add(*other.other, other.sprite, other.move);
@@ -271,7 +277,67 @@ void MovingPicture::draw(const Moves& moves, std::span<const Extra> extra, View 
         if (view.wide || !only_wide_[sprite]) add_place(sprite);
     }
     add_strips_behind(static_cast<std::size_t>(kPlaces));
-    paint(true);
+}
+
+void MovingPicture::read_scene(const Moves& moves, std::span<const Extra> extra, View view, int scale, Scene& out) const {
+    scale = std::clamp(scale, 1, kMaxScale);
+    view.wide = view.wide && wide_;
+    const bool continued = continues(view);
+    out.width = view.width;
+    out.scale = scale;
+    out.strips.clear();
+    const auto fill = [&](int from, int to, int line, int lines, std::uint32_t color) {
+        auto& strip = out.strips.emplace_back();
+        strip = {static_cast<std::int16_t>(from), static_cast<std::int16_t>(line * scale), Scene::plain, static_cast<std::uint8_t>(lines), static_cast<std::uint16_t>(to - from), {}};
+        strip.pixels[0] = color;
+    };
+    for (int line = 0, next = 0; line < kScreenHeight; line = next) {
+        do ++next; while (next < kScreenHeight && backdrop_[static_cast<std::size_t>(next)] == backdrop_[static_cast<std::size_t>(line)]);
+        fill(0, view.width, line, next - line, backdrop_[static_cast<std::size_t>(line)]);
+    }
+    visit_pieces(moves, extra, view, continued, [&](const MovingPicture& picture, std::size_t sprite, Move move) {
+        const auto begin = picture.begins_[sprite], end = picture.begins_[sprite + 1U];
+        const int x = static_cast<int>(std::floor(move.x * static_cast<float>(scale) + 0.5F)) - view.left;
+        const int y = static_cast<int>(std::floor(move.y * static_cast<float>(scale) + 0.5F));
+        const std::uint8_t kind = picture.actors_[sprite] ? Scene::actor : Scene::scenery;
+        for (auto at = begin; at < end; ++at) {
+            const auto& span = picture.spans_[picture.order_[at]];
+            const int left = span.x * scale + x, top = span.line * scale + y;
+            if (left >= view.width || left + 16 * scale <= 0 || top >= kScreenHeight * scale || top + scale <= 0) continue;
+            out.strips.push_back({static_cast<std::int16_t>(left), static_cast<std::int16_t>(top), kind, 1U, 0U, span.pixels});
+        }
+    });
+    for (const std::size_t right : {0U, 1U}) {
+        if (!view.wide || continued || ends_[right].place < 0) continue;
+        if (const auto black = black_beyond(right, moves, view, scale); black.from < black.to) fill(black.from, black.to, 0, kScreenHeight, kOpaque);
+    }
+    const auto columns = text_columns(view, scale);
+    out.front_left = columns.text + columns.first * scale;
+    out.front_first = -columns.first;
+    out.front_columns = columns.last - columns.first;
+    out.front.assign(static_cast<std::size_t>(out.front_columns * kScreenHeight), 0U);
+    for (std::size_t row = 0U; row < has_fix_.size(); ++row) {
+        if (!has_fix_[row]) continue;
+        auto* const line = out.front.data() + row * static_cast<std::size_t>(out.front_columns);
+        for (int x = columns.first; x < columns.last; ++x) line[x - columns.first] = text_at(row, x, view.wide);
+    }
+}
+
+MovingPicture::Black MovingPicture::black_beyond(std::size_t right, const Moves& moves, View view, int scale) const {
+    const int at = end_at(right, moves, scale);
+    return {right != 0U ? std::clamp(std::max(at, (kScreenWidth - 8) * scale) - view.left, 0, view.width) : 0,
+            right != 0U ? view.width : std::clamp(std::min(at, 8 * scale) - view.left, 0, view.width)};
+}
+
+std::uint32_t MovingPicture::text_at(std::size_t row, int x, bool wide) const {
+    const auto& side = sides_[row][x < kScreenWidth / 2 ? 0U : 1U];
+    const bool outer = wide && (x < 8 || x >= kScreenWidth - 8);
+    return outer && side.covered ? side.pixels[static_cast<std::size_t>(x & 7)] : x >= 0 && x < kScreenWidth ? fix_[row][static_cast<std::size_t>(x)] : 0U;
+}
+
+MovingPicture::TextColumns MovingPicture::text_columns(View view, int scale) {
+    const int text = view.wide ? (view.width - kScreenWidth * scale) / 2 : -view.left;
+    return {text, -((text + scale - 1) / scale) - 1, (view.width - text) / scale + 1};
 }
 
 // What is in front of all sprites: the black beyond the scenery's end, and the text.
@@ -279,22 +345,15 @@ void MovingPicture::draw_front(const Moves& moves, View view, bool continued, in
     const auto line = [&](int y) { return out.data() + static_cast<std::size_t>(y - first) * static_cast<std::size_t>(view.width); };
     for (const std::size_t right : {0U, 1U}) {
         if (!view.wide || continued || ends_[right].place < 0) continue;
-        const int at = end_at(right, moves, scale);
-        const int from = right != 0U ? std::clamp(std::max(at, (kScreenWidth - 8) * scale) - view.left, 0, view.width) : 0;
-        const int to = right != 0U ? view.width : std::clamp(std::min(at, 8 * scale) - view.left, 0, view.width);
+        const auto [from, to] = black_beyond(right, moves, view, scale);
         for (int y = first; y < last && from < to; ++y) std::fill_n(line(y) + from, to - from, kOpaque);
     }
-    const int text = view.wide ? (view.width - kScreenWidth * scale) / 2 : -view.left;      // where it begins
-    const int left = -((text + scale - 1) / scale) - 1, right = (view.width - text) / scale + 1;
+    const auto [text, left, right] = text_columns(view, scale);
     for (int y = first, next = first; y < last; y = next) {
         const auto row = static_cast<std::size_t>(y / scale);
         next = std::min((y / scale + 1) * scale, last);
         if (!has_fix_[row]) continue;
-        const auto color_at = [&](int x) {
-            const auto& side = sides_[row][x < kScreenWidth / 2 ? 0U : 1U];
-            const bool outer = view.wide && (x < 8 || x >= kScreenWidth - 8);
-            return outer && side.covered ? side.pixels[static_cast<std::size_t>(x & 7)] : x >= 0 && x < kScreenWidth ? fix_[row][static_cast<std::size_t>(x)] : 0U;
-        };
+        const auto color_at = [&](int x) { return text_at(row, x, view.wide); };
         for (int x = left; x < right;) {        // run by run
             const auto color = color_at(x);
             const int begin = x;

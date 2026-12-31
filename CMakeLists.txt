@@ -33,6 +33,7 @@ option(MSLUG2_BUILD_SDL3 "Build the programs that need SDL3 (MSlug2, window_test
 
 add_library(mslug2_recomp_core STATIC
     src/recomp/cartridge.cpp
+    src/recomp/frame_list.cpp
     src/recomp/frame_runner.cpp
     src/recomp/motion.cpp
     src/recomp/terrain.cpp
@@ -91,6 +92,7 @@ add_library(mslug2_runtime STATIC
     src/runtime/operator_settings.cpp
     src/runtime/original_pacing.cpp
     src/runtime/player_options.cpp
+    src/runtime/sound_mixer.cpp
     src/runtime/sound_system.cpp
     src/runtime/start_state.cpp
     src/runtime/system_rom_display.cpp
@@ -134,6 +136,7 @@ endif()
 
 # The game: an SDL3 window, pad input and 59.1856 Hz pacing around mslug2_runtime
 set(game_sources
+    src/platform/sdl3/card.cpp
     src/platform/sdl3/main.cpp
     src/platform/sdl3/udp_link.cpp
     src/platform/sdl3/sdl_platform.cpp
@@ -210,8 +213,10 @@ add_executable(smooth_tests tools/smooth_tests.cpp)
 target_link_libraries(smooth_tests PRIVATE mslug2_runtime)
 add_test(NAME smooth_display COMMAND smooth_tests)
 if(MSLUG2_BUILD_SDL3 AND NOT ANDROID)
-    add_executable(window_tests tools/window_tests.cpp src/platform/sdl3/sdl_platform.cpp)
+    add_executable(window_tests tools/window_tests.cpp src/platform/sdl3/sdl_platform.cpp src/platform/sdl3/card.cpp)
     target_link_libraries(window_tests PRIVATE mslug2_runtime SDL3::SDL3)
+    add_executable(card_probe tools/card_probe.cpp src/platform/sdl3/card.cpp)
+    target_link_libraries(card_probe PRIVATE mslug2_runtime SDL3::SDL3)
     add_test(NAME window COMMAND window_tests)
 endif()
 add_executable(touch_tests tools/touch_tests.cpp)
@@ -228,6 +233,10 @@ target_link_libraries(online_tests PRIVATE mslug2_runtime)
 add_test(NAME online_game COMMAND online_tests)
 add_executable(sound_probe tools/sound_probe.cpp)
 target_link_libraries(sound_probe PRIVATE mslug2_runtime)
+add_executable(mixer_probe tools/mixer_probe.cpp)
+target_link_libraries(mixer_probe PRIVATE mslug2_runtime)
+add_executable(heap_probe tools/heap_probe.cpp)
+target_link_libraries(heap_probe PRIVATE mslug2_runtime)
 add_executable(display_probe tools/display_probe.cpp)
 target_link_libraries(display_probe PRIVATE mslug2_runtime)
 target_compile_definitions(mslug2_recomp_core PUBLIC $<$<CONFIG:Debug>:MSLUG_DEV_DIAGNOSTICS>)
@@ -267,7 +276,7 @@ if(MSVC)
     target_link_options(branch_search PRIVATE /STACK:8388608)
     target_link_libraries(branch_search PRIVATE libsancov)
 endif()
-add_custom_target(dev_all DEPENDS display_probe sound_probe play_scripts branch_run recomp_probe stage_tests recomp_tests display_tests sound_tests mod_tests smooth_tests touch_tests options_tests archive_tests online_tests)
+add_custom_target(dev_all DEPENDS display_probe sound_probe mixer_probe heap_probe play_scripts branch_run recomp_probe stage_tests recomp_tests display_tests sound_tests mod_tests smooth_tests touch_tests options_tests archive_tests online_tests)
 if(MSLUG2_BUILD_SDL3 AND NOT ANDROID)
-    add_dependencies(dev_all MSlug2 window_tests)
+    add_dependencies(dev_all MSlug2 window_tests card_probe)
 endif()

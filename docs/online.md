@@ -62,7 +62,7 @@ connection. Play with people you know.
 
 ## What both need
 
-- Versions that can play together. All from 0.2.0 to 0.3.0 can, on Windows, Linux and Android. The menu says so when two cannot.
+- Versions that can play together. All from 0.2.0 to 0.3.0 can, on Windows, Linux and Android. Later ones cannot play with them, because their slowdown is closer to the original's. The menu says so when two cannot.
 - The same mods, in the same order (**F4**). Otherwise the menu says so. Only the mods' own drawings may differ: `sprite`, `tiles` and
   `fix` lines that change nothing but tile graphics.
 - Mods, restart, mission menu and slowdown cannot be changed during the game.

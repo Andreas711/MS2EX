@@ -3,6 +3,8 @@
 // Routines that belong to more than one mission.
 #include "campaign_actor.h"
 
+#include <bit>
+
 namespace mslug2::recomp {
 
 // P1 0x000DE6..0x000E63, routine
@@ -77,6 +79,8 @@ auto CampaignActor::f_0022C2() -> R0022C2 {
 // P1 0x0022D4..0x0022E3, routine
 bool CampaignActor::f_0022D4(u32 a0) {
     const auto v = r32(a0);
+    // `r.cycles` here and below: the 68000's cycles through the RTS, but not the caller's JSR.
+    r.cycles += v == 0x214AU ? 30U + 16U : 32U + 20U + 16U;
     return v == 0x214AU ? v < 0x214AU : true;
 }
 
@@ -326,6 +330,7 @@ bool CampaignActor::f_0032A0(u32 a0) {
 
 // P1 0x0032A8..0x0032BB, routine
 auto CampaignActor::f_0032A8(u8 d0) -> R0032A8 {
+    r.cycles += 24U + (d0 == 0U ? 10U : 12U + 8U);
     if (d0 == 0U) {
         const auto got = f_0032BC(0x101494U);
         const u8 d0_2 = got.d0;
@@ -340,8 +345,11 @@ auto CampaignActor::f_0032A8(u8 d0) -> R0032A8 {
 
 // P1 0x0032BC..0x00330B, routine
 auto CampaignActor::f_0032BC(u32 a0) -> R0032BC {
+    const bool first = a0 == 0x101494U;
+    r.cycles += (first ? 24U : 26U + (a0 == 0x10153CU ? 26U : 24U)) + (first ? 28U : 30U + 4U) + 36U;
     if (a0 != 0x101494U && a0 != 0x10153CU) return {u8(a0 == 0x101494U ? 0U : 1U), false};
     const auto carry = f_0022D4(a0);
+    r.cycles += !carry ? 30U : 32U + ((r8(a0 + 0x14U) & 0x80U) != 0U ? 26U : 28U);
     if (!carry || (r8(a0 + 0x14U) & 0x80U) != 0U) return {u8(a0 == 0x101494U ? 0U : 1U), false};
     return {u8(a0 == 0x101494U ? 0U : 1U), true};
 }
@@ -350,6 +358,7 @@ auto CampaignActor::f_0032BC(u32 a0) -> R0032BC {
 auto CampaignActor::f_003360() -> R003360 {
     const auto carry = f_0032A8(u8(0U)).carry;
     const auto carry_2 = f_0032A8(u8(1U)).carry;
+    r.cycles += 22U + (carry ? 12U + 18U : 10U + 4U) + 38U + (carry_2 ? 12U + 18U : 10U + 4U) + 20U + (carry || carry_2 ? 12U : 10U) + 36U;
     const auto v = u16((!carry ? 0U : 1U) | (!carry_2 ? 0U : 2U));
     if (v == 0U) return {v, true};
     return {v, false};
@@ -363,6 +372,7 @@ auto CampaignActor::f_0033A2(u32 d2, u32 d3, u32 a0, u32 a1) -> R0033A2 {
     const auto v_3 = u16(v_2 + r16(a1 + 6U));
     const u32 d3_2 = (d3 & 0xFFFF0000U) | v_3;
     const u16 d1 = !bit(0x13U, 1U) ? v : u16(0U - v);
+    r.cycles += (!bit(0x13U, 1U) ? 78U : 80U + 4U) + 4U + (s16(d1) < s16(v_2) ? 10U + 36U : 12U + 4U + (s16(d1) > s16(v_3) ? 10U + 36U : 12U));
     if (s16(d1) < s16(v_2) || s16(d1) > s16(v_3)) return {d2_2, d3_2, true};
     const auto got = f_0033CC(d2_2, d3_2, a0, a1);
     const u32 d2_3 = got.d2;
@@ -379,12 +389,14 @@ auto CampaignActor::f_0033CC(u32 d2, u32 d3, u32 a0, u32 a1) -> R0033CC {
     const auto v_3 = u16(v_2 + r16(a1 + 4U));
     const u32 d3_2 = (d3 & 0xFFFF0000U) | v_3;
     const u16 d1 = !bit(0x13U, 0U) ? v : u16(0U - v);
+    r.cycles += (!bit(0x13U, 0U) ? 74U : 76U + 4U) + 4U + (s16(d1) < s16(v_2) ? 10U : 12U + 4U + (s16(d1) > s16(v_3) ? 10U : 12U)) + 36U;
     if (s16(d1) < s16(v_2) || s16(d1) > s16(v_3)) return {d2_2, d3_2, true};
     return {d2_2, d3_2, false};
 }
 
 // P1 0x003400..0x003403, routine
 auto CampaignActor::f_003400() -> R003400 {
+    r.cycles += 18U;
     const auto d0 = u8(f_003360().d0);
     const auto got = f_003404(d0, 0U);
     const auto d0_2 = u8(got.d0);
@@ -405,6 +417,7 @@ auto CampaignActor::f_003404(u16 d0, u32 d2) -> R003404 {
     u16 v_5{};
     u16 d0_2{};
     u32 d2_2{};
+    r.cycles += u8(d0) == 0U ? 14U + 48U : 16U + (u8(d0) == 1U ? 42U + 36U : 44U + (u8(d0) == 2U ? 18U + 40U : 20U));
     if (u8(d0) == 0U) return {d0, d2, 0x101494U, true};
     if (u8(d0) != 1U) {
         if (u8(d0) == 2U) {
@@ -417,6 +430,8 @@ auto CampaignActor::f_003404(u16 d0, u32 d2) -> R003404 {
             v_4 = u16(v_3 - v);
             d2_4 = s16(v_3) >= s16(v) ? (d2 & 0xFFFF0000U) | v_4 : (d2 & 0xFFFF0000U) | u16(0U - v_4);
             v_5 = u16(v_2 - v);
+            r.cycles += 40U + (s16(v_2) >= s16(v) ? 10U : 12U + 4U) + 4U + (s16(v_3) >= s16(v) ? 10U : 12U + 4U) + 4U +
+                        (s16(d2_4) >= s16(s16(v_2) >= s16(v) ? v_5 : 0U - v_5) ? 12U + 36U : 10U + 40U);
             if (s16(d2_4) >= s16(s16(v_2) >= s16(v) ? v_5 : 0U - v_5)) {
                 d0_2 = v;
                 d2_2 = d2_4;
@@ -438,6 +453,7 @@ auto CampaignActor::f_003462(u32 d2, u32 d3, u32 a0) -> R003462 {
     const auto got = f_003360();
     const u16 d0 = got.d0;
     const auto carry = got.carry;
+    r.cycles += 30U + (carry ? 10U + 22U : 12U + 46U + 10U + 10U);
     if (carry) {
         const auto got_2 = f_003404(d0, d2);
         const u16 d0_2 = got_2.d0;
@@ -458,6 +474,7 @@ auto CampaignActor::f_003462(u32 d2, u32 d3, u32 a0) -> R003462 {
         const u32 d2_4 = got_3.d2;
         const u32 d3_3 = got_3.d3;
         const auto carry_3 = got_3.carry;
+        r.cycles += 2U + 22U + (!carry_3 ? 10U : 12U + 8U);
         if (!carry_3) {
             d0_3 = d0;
             d3_2 = d3_3;
@@ -468,6 +485,7 @@ auto CampaignActor::f_003462(u32 d2, u32 d3, u32 a0) -> R003462 {
             d2_3 = d2_4;
         }
     }
+    r.cycles += (d0_3 & 2U) == 0U ? 10U : 12U;
     u16 d0_4{};
     u32 d2_5{};
     u32 d3_4{};
@@ -480,6 +498,7 @@ auto CampaignActor::f_003462(u32 d2, u32 d3, u32 a0) -> R003462 {
         const u32 d2_6 = got_4.d2;
         const u32 d3_5 = got_4.d3;
         const auto carry_4 = got_4.carry;
+        r.cycles += 22U + (!carry_4 ? 10U : 12U + 8U);
         if (!carry_4) {
             d0_4 = d0_3;
             d2_5 = d2_6;
@@ -490,6 +509,7 @@ auto CampaignActor::f_003462(u32 d2, u32 d3, u32 a0) -> R003462 {
             d3_4 = d3_5;
         }
     }
+    r.cycles += 10U;
     const auto got_5 = f_003404(d0_4, d2_5);
     const u16 d0_5 = got_5.d0;
     const u32 d2_7 = got_5.d2;
@@ -3329,28 +3349,36 @@ void CampaignActor::f_010D98() {
 
 // P1 0x010DEC..0x010E17, routine
 bool CampaignActor::f_010DEC() {
+    // `r.cycles`: the 68000's cycles through the RTS, but not the caller's JSR, nor what the routines that a path calls take.
+    r.cycles += 48U + 8U;
     refresh();
     auto a0 = lng(0x98U);
     auto d5 = word(0xA0U);
     while (ok) {
         const auto v = u32(r8(a0));
+        r.cycles += 34U + 54U;
         if (u8(v) >= 0xBU) {
             fail("trap");
             return {};
         }
         switch (r32(s16((v & 0xFU) << 2) + 0x10E18U)) {
         case 0x10F0AU: {
+            r.cycles += 80U;
             word(0xA2U, r8(a0 + 1U) << 8);
             lng(0x98U, a0 + 2U);
             a0 = a0 + 2U;
             continue;
         }
         case 0x10F3EU: {
-            if (d5 == 0U) return false;
+            r.cycles += 18U;
+            if (d5 == 0U) break;
+            r.cycles += 2U + 96U;
             const u32 d0 = ((u32(r16(a0 + 2U)) << 16) & 0xFFFF0000U) - (lng(0x9CU) & 0xFFFFFF00U);
             if (d0 < 0x1000000U) {
                 const auto d0_2 = u16(d0 >> 8);
+                r.cycles += 2U + 38U;
                 if (d5 >= d0_2) {
+                    r.cycles += 2U + 152U;
                     byte(0x9EU) = 0U;
                     word(0x9CU, 0U);
                     f_011018(d0_2, byte(0xA2U));
@@ -3363,11 +3391,15 @@ bool CampaignActor::f_010DEC() {
             break;
         }
         case 0x10FB2U: {
-            if (d5 == 0U) return false;
+            r.cycles += 18U;
+            if (d5 == 0U) break;
+            r.cycles += 120U - 2U;
             const u32 d0_3 = (((u32(r16(a0 + 4U)) << 16) & 0xFFFF0000U) >> 8) - (lng(0x9CU) & 0xFFFFFF00U);
             if (d0_3 < 0x1000000U) {
                 const auto d0_4 = u16(d0_3 >> 8);
+                r.cycles += 38U - 2U;
                 if (d5 >= d0_4) {
+                    r.cycles += 180U + 10U - 2U;
                     byte(0x9EU) = 0U;
                     word(0x9CU, 0U);
                     f_011018(d0_4, byte(0xA2U));
@@ -3376,6 +3408,7 @@ bool CampaignActor::f_010DEC() {
                     if (byte(0xA2U) != r8(a0 + 2U)) {
                         a0_2 = a0;
                     } else {
+                        r.cycles += 2U + 24U;
                         lng(0x98U, a0 + 6U);
                         a0_2 = a0 + 6U;
                     }
@@ -3388,18 +3421,22 @@ bool CampaignActor::f_010DEC() {
         }
         case 0x10F1EU: {
             word(0x9CU, word(0x9CU) + 1U);
+            r.cycles += 50U + 36U;
             if (r16(a0 + 2U) > word(0x9CU)) return false;
+            r.cycles += 2U + 40U;
             word(0x9CU, 0U);
             lng(0x98U, a0 + 4U);
             return false;
         }
         case 0x10E6CU: {
+            r.cycles += 42U;
             const auto a0_3 = r32(a0 + 2U);
             lng(0x98U, a0_3);
             a0 = a0_3;
             continue;
         }
         case 0x10EEAU: {
+            r.cycles += 98U;
             const auto d0_5 = r32(a0 + 4U);
             const auto v_2 = u32(r16(a0 + 2U));
             if (u16(v_2) >= 0xA8U) {
@@ -3412,6 +3449,7 @@ bool CampaignActor::f_010DEC() {
             continue;
         }
         case 0x10ECAU: {
+            r.cycles += 90U;
             const auto v_3 = r16(a0 + 2U);
             const auto v_4 = u32(r16(a0 + 4U));
             if (u16(v_4) >= 0xA8U) {
@@ -3424,6 +3462,7 @@ bool CampaignActor::f_010DEC() {
             continue;
         }
         case 0x10EAAU: {
+            r.cycles += 90U;
             const auto v_5 = r8(a0 + 1U);
             const auto v_6 = u32(r16(a0 + 2U));
             if (u16(v_6) >= 0xA8U) {
@@ -3436,23 +3475,29 @@ bool CampaignActor::f_010DEC() {
             continue;
         }
         case 0x10E76U: {
+            r.cycles += 118U;
             f_F10E7E(r32(a0 + 2U));
             lng(0x98U, a0 + 6U);
             a0 = a0 + 6U;
             continue;
         }
         case 0x10E8EU: {
+            r.cycles += 118U;
             sound(r16(a0 + 2U));
             lng(0x98U, a0 + 4U);
             a0 = a0 + 4U;
             continue;
         }
         case 0x10E5CU: {
+            r.cycles += 70U;
             f_011018(d5, byte(0xA2U));
             return true;
         }
         default: fail();
         }
+        r.cycles += 36U;
+        if (d5 == 0U) return false;
+        r.cycles += 102U;
         lng(0x9CU, lng(0x9CU) + (u32(d5) << 8));
         f_011018(d5, byte(0xA2U));
         return false;
@@ -3462,6 +3507,7 @@ bool CampaignActor::f_010DEC() {
 
 // P1 0x011018..0x011047, routine
 void CampaignActor::f_011018(u16 d0, u8 d1) {
+    r.cycles += 236U + 4U * u32(std::popcount(u16(d0 ^ (d0 << 1U))));      // MULS: 2 for every change between neighbouring bits
     const auto v = u16(d1 + d1);
     const auto d3 = u32(s16(r16(s16(v) + 0x2E0106U)) * s16(d0));
     const auto d2 = u32(s16(r16(s16(v) + 0x2E0086U)) * s16(d0));
@@ -18332,6 +18378,7 @@ void CampaignActor::f_0785CA() {
 
 // P1 0x078678..0x0786AB, routine
 u16 CampaignActor::f_078678(u16 d0, u16 d1) {
+    r.cycles += u16(d1 - 0x100U) >= 0x100U ? 26U + 20U : 28U + (u16(d0 - 0x20U) >= 0x200U ? 48U + 20U : 50U + 64U);
     if (u16(d1 - 0x100U) >= 0x100U || u16(d0 - 0x20U) >= 0x200U) return u16(0U);
     return r16(((u16(d0 - 0x20U) >> 1) & 0xF0U) + 0x106410U + ((u16(d1 - 0x100U) >> 4) & 0xEU));
 }
@@ -21511,7 +21558,10 @@ void CampaignActor::f_08C628() {
 
 // P1 0x08C6B6..0x08C847, routine
 void CampaignActor::f_08C6B6() {
+    // What a branch over one word costs: 10 cycles, or 12 and the word when it is not taken.
+    const auto over = [](bool taken, u32 word_cycles) { return taken ? 10U : 12U + word_cycles; };
     u32 d2{};
+    r.cycles += 36U + (u16(word(0x3CU) - 0x20U) >= 0x100U ? 10U : 12U + 24U + 12U);
     if (u16(word(0x3CU) - 0x20U) >= 0x100U) {
         d2 = 0U;
     } else {
@@ -21521,6 +21571,7 @@ void CampaignActor::f_08C6B6() {
         const u32 d2_2 = got.d2;
         const u16 d3 = got.d3;
         const u16 d7 = got.d7;
+        r.cycles += d7 == 0U ? 10U : 12U;
         u32 d2_3{};
         if (d7 == 0U) {
             d2_3 = d2_2;
@@ -21539,9 +21590,15 @@ void CampaignActor::f_08C6B6() {
             const u16 d2_6 = (s16(d0_3) >= 0 ? d0_3 : u16(0U - d0_3)) < (s16(d2_5) >= 0 ? d2_5 : u16(0U - d2_5)) ? d2_5 : d0_3;
             const auto v_7 = u16(d2_6 + 0x10U);
             const u16 d2_7 = v_7 >= 0x20U ? d2_6 : u16(0U - d2_6);
+            r.cycles += 20U + over(s16(v) >= 0, 4U) + 24U + (s16(v_3) >= 0 ? 10U + 4U : 12U + 14U) + 16U + over(byte(0x7EU) == 0U, 18U) +
+                        20U + over(s16(v_4) >= 0, 4U) + 12U + over(s16(v_5) >= 0, 4U) + 12U + (s16(v_6) >= 0 ? 10U + 4U : 12U + 14U) + 16U +
+                        over(byte(0x7EU) == 1U, 18U) + 4U + over(s16(d0_3) >= 0, 4U) + 4U + over(s16(d2_5) >= 0, 4U) + 4U +
+                        over((s16(d0_3) >= 0 ? d0_3 : u16(0U - d0_3)) < (s16(d2_5) >= 0 ? d2_5 : u16(0U - d2_5)), 4U) + 20U +
+                        over(v_7 >= 0x20U, 4U) + 12U + over(u16(v_7 + 8U) >= 0x30U, 4U) + 8U;
             d2_3 = (u16(v_7 + 8U) >= 0x30U ? d2_7 : 0U - d2_7) << 16;
         }
         const auto v_8 = u32(word(0x90U));
+        r.cycles += u16(v_8) == 0U ? 10U : 12U;
         if (u16(v_8) == 0U) {
             d2 = d2_3;
         } else {
@@ -21554,6 +21611,10 @@ void CampaignActor::f_08C6B6() {
             const auto v_12 = u16(v_10 - d7_3);
             const auto d0_4 = u16(s16(v_10) < 0 ? (s16(v_11) >= 0 ? u32(v_11) : 0U) : (s16(v_12) < 0 ? u32(v_12) : 0U));
             const auto d0_5 = u32(d0_4 + d0_4) << 16;
+            r.cycles += 36U + over(s16(v_9) >= 0, 4U) + 4U + over(u16(v_8) >= d1_2, 4U) + 8U + over(d7_2 < 0x40U, 8U) + 36U +
+                        (s16(v_10) < 0 ? 10U + 4U + over(s16(v_11) >= 0, 4U) : 12U + 4U + over(s16(v_12) < 0, 4U) + 10U) + 20U +
+                        over(s32(d0_5) >= 0, 6U) + 4U + over(s32(d2_3) >= 0, 6U) + 6U +
+                        over((s32(d0_5) >= 0 ? d0_5 : 0U - d0_5) < (s32(d2_3) >= 0 ? d2_3 : 0U - d2_3), 4U);
             if ((s32(d0_5) >= 0 ? d0_5 : 0U - d0_5) < (s32(d2_3) >= 0 ? d2_3 : 0U - d2_3)) {
                 d2 = d2_3;
             } else {
@@ -21568,6 +21629,8 @@ void CampaignActor::f_08C6B6() {
     word(0x8AU, d0_9 + 0x13FU);
     const u32 d0_10 = u32(u16(d0_9 + 0x13FU)) << 3;
     const auto d1_3 = lng(0x86U);
+    r.cycles += 30U + (s32(d0_6) >= 0 ? 10U + 16U + over(s32(d0_7) >= 0, 4U) : 12U + 16U + over(s32(d0_8) < 0, 4U) + 10U) + 92U +
+                over(s32(d1_3) < 0, 6U) + 130U;
     const u32 d2_8 = (s32(d2 + (s32(d0_6) >= 0 ? (s32(d0_7) >= 0 ? d0_7 : 0U) : (s32(d0_8) < 0 ? d0_8 : 0U)) - lng(0x86U)) >> 7) - (s32(d1_3 + (s32(d1_3) < 0 ? d0_10 : 0U - d0_10)) >> 5) + lng(0x86U);
     lng(0x86U, d2_8);
     lng(0x82U, lng(0x82U) + d2_8);
@@ -21575,6 +21638,7 @@ void CampaignActor::f_08C6B6() {
 
 // P1 0x08C848..0x08C865, routine
 void CampaignActor::f_08C848(u16 d0, u16 d2, u16 d3) {
+    r.cycles += (d0 <= word(0x90U) ? 22U : 24U + 60U) + 16U;
     if (d0 <= word(0x90U)) return;
     word(0x90U, d0);
     const auto v = r16(0x10E782U);
@@ -21584,7 +21648,9 @@ void CampaignActor::f_08C848(u16 d0, u16 d2, u16 d3) {
 
 // P1 0x08C866..0x08CA8B, routine
 void CampaignActor::f_08C866() {
+    // Counted but for the random numbers and the table of the difficulty.
     const auto d0 = u8(f_003360().d0);
+    r.cycles += 24U + (d0 == 0U ? 12U + 34U : 10U + 8U + (d0 == 1U ? 12U + 34U : 10U + 8U + (d0 == 2U ? 12U + 34U : 10U)));
     if (d0 != 0U) {
         u32 a0{};
         if (d0 != 1U) {
@@ -21598,6 +21664,8 @@ void CampaignActor::f_08C866() {
                 const auto d1_2 = u16(flag ? u32(d1 >> 2) : u32(u16(d1 << 4)));
                 const auto d0_3 = u32(random(u16((flag ? d0_2 << 4 : d0_2 >> 2) + d1_2)));
                 const auto flag_2 = d1_2 >= u16(d0_3);
+                r.cycles += 56U + (s16(v_2) >= 0 ? 10U : 12U + 4U) + 4U + (s16(v_3) >= 0 ? 10U : 12U + 4U) + 12U +
+                            (flag ? 10U + 24U : 12U + 34U) + 32U + (flag_2 ? 10U : 12U + 8U) + 12U;
                 byte(0x7EU) = u8(flag_2 ? 0U : 1U);
                 a0 = flag_2 ? 0x101494U : 0x10153CU;
             } else {
@@ -21608,6 +21676,8 @@ void CampaignActor::f_08C866() {
             byte(0x7EU) = 0U;
             a0 = 0x101494U;
         }
+        const bool right = s16(r16(a0 + 0x3CU) - word(0x3CU)) >= 0, flipped = bit(0x13U, 0U);
+        r.cycles += 44U + (right ? 6U : 4U) + (flipped ? 6U : 4U) + (right != flipped ? 10U + 20U : 12U + 30U);
         if (s8((bit(0x13U, 0U) ? 0xFFU : 0U) ^ (s16(r16(a0 + 0x3CU) - word(0x3CU)) >= 0 ? 0xFFU : 0U)) < 0) {
             byte(0x7AU) &= 0xFEU;
         } else {
@@ -21617,10 +21687,12 @@ void CampaignActor::f_08C866() {
         byte(0x7EU) = 0xFFU;
     }
     const auto v_4 = u32(word(0x6EU));
+    r.cycles += 12U + (u16(v_4) == 0U ? 10U : 12U + 16U);
     if (u16(v_4) != 0U) word(0x6EU, v_4 - 1U);
     byte(0x7AU) &= 0xFDU;
     const auto d0_4 = u32(difficulty(0xF98E8U));
     const auto d0_5 = u32(rng());
+    r.cycles += 92U + (u8(d0_5) >= u16(d0_4) ? 10U : 12U + 26U + (d0_5 >> 8 >= u16(d0_4) ? 10U : 12U + 44U + (bit(0x13U, 0U) ? 10U : 12U + 4U) + 94U));
     if (u8(d0_5) < u16(d0_4)) {
         if (d0_5 >> 8 < u16(d0_4)) {
             byte(0x7AU) |= 2U;
@@ -21631,10 +21703,12 @@ void CampaignActor::f_08C866() {
         }
     }
     const auto v_7 = u32(word(0x6CU));
+    r.cycles += 12U + (u16(v_7) == 0U ? 10U : 12U + 8U + (u16(v_7) == 1U ? 12U + 50U : 10U + 20U));
     if (u16(v_7) != 0U) {
         if (u16(v_7) != 1U) {
             rng();
             const auto minus = rng_was_minus();
+            r.cycles += !minus ? 10U + 40U : 12U + 50U;
             if (!minus) {
                 byte(0x14U) |= 0x20U;
                 byte(0x14U) &= 0xEFU;
@@ -21647,15 +21721,20 @@ void CampaignActor::f_08C866() {
             byte(0x14U) |= 0x20U;
         }
     }
+    r.cycles += 20U;
     if (!f_003360().carry) {
+        r.cycles += 10U + 20U;
         byte(0x7AU) &= 0xFBU;
     } else {
+        r.cycles += 12U + 30U;
         byte(0x7AU) |= 4U;
     }
     const auto v_8 = u32(word(0x72U));
+    r.cycles += 12U + (u16(v_8) == 0U ? 10U : 12U + 16U);
     if (u16(v_8) != 0U) word(0x72U, v_8 - 1U);
     rng();
     const auto minus_2 = rng_was_minus();
+    r.cycles += 20U + (!minus_2 ? 10U : 12U + 20U) + 28U + (u16(word(0x3CU) - 0x20U) >= 0x100U ? 10U + 20U : 12U + 30U);
     if (minus_2) byte(0x7AU) = u8(byte(0x7AU) ^ 0x80U);
     if (u16(word(0x3CU) - 0x20U) >= 0x100U) {
         byte(0x7AU) &= 0xF7U;
@@ -21663,6 +21742,7 @@ void CampaignActor::f_08C866() {
         byte(0x7AU) |= 8U;
     }
     const auto v_9 = u32(word(0x90U));
+    r.cycles += 12U + (u16(v_9) == 0U ? 10U : 12U + 16U + (u16(s16(v_9) >> 5) != 0U ? 10U : 12U + 4U) + 16U);
     if (u16(v_9) != 0U) {
         const auto v_10 = u16(s16(v_9) >> 5);
         word(0x90U, word(0x90U) - (v_10 != 0U ? v_10 : 1U));
@@ -21670,6 +21750,7 @@ void CampaignActor::f_08C866() {
     byte(0x7AU) &= 0xDFU;
     byte(0x7AU) &= 0xEFU;
     const auto d6 = u16(terrain_between(0U, 0x20U, u16(bit(0x13U, 0U) ? 0x24U : u32(u16(0U - 0x24U))), 0x34U));
+    r.cycles += 84U + (bit(0x13U, 0U) ? 10U : 12U + 4U) + 30U + ((d6 & 0x100U) != 0U ? 12U + 20U : 10U) + 10U + ((d6 & 4U) != 0U ? 12U + 20U : 10U) + 16U;
     if ((d6 & 0x100U) != 0U) byte(0x7AU) |= 0x10U;
     if ((d6 & 4U) == 0U) return;
     byte(0x7AU) |= 0x20U;
@@ -22774,39 +22855,52 @@ void CampaignActor::f_08E010() {
 
 // P1 0x08E03A..0x08E0E1, state
 void CampaignActor::f_08E03A() {
+    r.cycles += 16U + (!bit(0x13U, 6U) ? 10U : 12U);
     if (!bit(0x13U, 6U)) {
         f_08D95A();
         return;
     }
     slide_surface();
-    if (tick()) set(0x8E010U);
+    const bool ended = tick();
+    r.cycles += 40U + (ended ? 12U + 20U : 10U) + 16U + 10U;      // the last 10: 0x08E0DE
+    if (ended) set(0x8E010U);
+    r.cycles += bit(0x7AU, 2U) ? 10U : 12U + 24U;
     if (bit(0x7AU, 2U)) {
         f_08E19A();
         return;
     }
     if (f_09F1BC(u16(0U))) {
+        r.cycles += 10U;
         f_08E19A();
         return;
     }
+    r.cycles += 12U + 24U;
     if (f_09F1BC(u16(1U))) {
+        r.cycles += 10U;
         f_08E19A();
         return;
     }
     const auto carry = f_0022D4(0x101494U);
+    r.cycles += 12U + 32U + (!carry ? 10U : 12U + 12U + (r8(0x10150CU) == 0U ? 10U : 12U));
     if (carry && r8(0x10150CU) == 0U) {
         f_08E19A();
         return;
     }
     const auto carry_2 = f_0022D4(0x10153CU);
+    r.cycles += 32U + (!carry_2 ? 10U : 12U + 12U + (r8(0x1015B4U) == 0U ? 10U : 12U));
     if (carry_2 && r8(0x1015B4U) == 0U) {
         f_08E19A();
         return;
     }
-    if (!f_003462(0U, 0U, 0x8E008U).carry) set(0x8E0E2U);
+    const bool out_of_reach = f_003462(0U, 0U, 0x8E008U).carry;
+    r.cycles += 28U + (out_of_reach ? 10U : 12U + 20U) + 56U;
+    if (!out_of_reach) set(0x8E0E2U);
     if (f_078678(word(0x3CU), u16(word(0x40U) + 0x10U)) == 0U) {
+        r.cycles += 10U;
         f_08E19A();
         return;
     }
+    r.cycles += 12U + 20U;
     set(0x8E0E2U);
     f_08E19A();
 }
@@ -22863,6 +22957,7 @@ void CampaignActor::f_08E180() {
 // P1 0x08E19A..0x08E1B3, routine
 void CampaignActor::f_08E19A() {
     hurt();
+    r.cycles += 36U + (!bit(0x14U, 7U) ? 10U : 12U + 20U) + 10U;
     if (!bit(0x14U, 7U)) {
         f_08E1B4();
         return;
@@ -22874,11 +22969,14 @@ void CampaignActor::f_08E19A() {
 
 // P1 0x08E1B4..0x08E1CF, routine
 void CampaignActor::f_08E1B4() {
+    r.cycles += 46U;
     f_08C6B6();
     if (!offscreen(0x8E170U)) {
+        r.cycles += 10U + 10U;
         f_08C866();
         return;
     }
+    r.cycles += 12U + 12U;
     leave();
 }
 
@@ -23525,6 +23623,11 @@ auto CampaignActor::f_08FC02(u32 d2) -> R08FC02 {
     const auto v_2 = r16(0x10E7BCU);
     const u32 d2_2 = (d2 & 0xFFFF0000U) | v;
     const auto carry = f_0022D4(0x101494U);
+    // For each player: SCS or SCC takes 6 cycles when it sets the byte, otherwise 4.
+    const auto counts = [this](bool left, u32 at) {
+        return 32U + (!left ? 6U : 4U) + (r8(at) == 0U ? 10U : 12U + 12U) + 12U + (r8(at + 1U) == 0U ? 10U : 12U + 12U);
+    };
+    r.cycles += 60U + (carry ? 6U + 12U : 4U + 10U) + 32U;
     u8 d7{};
     u16 d0{};
     u16 d1{};
@@ -23534,6 +23637,7 @@ auto CampaignActor::f_08FC02(u32 d2) -> R08FC02 {
         d1 = v_2;
     } else {
         const auto carry_2 = f_092882(0x101494U);
+        r.cycles += counts(carry_2, 0x10150CU);
         const auto v_3 = u8(!carry_2 ? 0xFFU : 0U);
         const u16 d0_2 = r8(0x10150CU) == 0U ? v : r16(0x1014D0U);
         if (r8(0x10150DU) == 0U) {
@@ -23547,6 +23651,7 @@ auto CampaignActor::f_08FC02(u32 d2) -> R08FC02 {
         }
     }
     const auto carry_3 = f_0022D4(0x10153CU);
+    r.cycles += carry_3 ? 6U + 12U : 4U + 10U;
     u16 d7_2{};
     u32 d2_3{};
     u16 d3{};
@@ -23556,6 +23661,7 @@ auto CampaignActor::f_08FC02(u32 d2) -> R08FC02 {
         d3 = v_2;
     } else {
         const auto carry_4 = f_092882(0x10153CU);
+        r.cycles += counts(carry_4, 0x1015B4U);
         const auto d7_3 = u16((s8(d7) & 0xFF00U) | (!carry_4 ? 0xFFU : 0U));
         const u32 d2_4 = r8(0x1015B4U) == 0U ? d2_2 : (d2 & 0xFFFF0000U) | r16(0x101578U);
         if (r8(0x1015B5U) == 0U) {
@@ -23570,6 +23676,7 @@ auto CampaignActor::f_08FC02(u32 d2) -> R08FC02 {
     }
     const auto minus = s16(d7_2) < 0;
     const auto flag = u8(d7_2) != 0U;
+    r.cycles += 4U + (flag ? 10U : 12U + 8U) + 4U + (minus ? 10U : 12U + 8U) + 16U;
     const u32 d2_5 = flag ? d2_3 : (d2_3 & 0xFFFF0000U) | d0;
     const u16 d3_2 = flag ? d3 : d1;
     return {minus ? d0 : u16(d2_5), minus ? d1 : d3_2, d2_5, d3_2, d7_2};
@@ -24018,6 +24125,7 @@ void CampaignActor::f_092854(u32 a0) {
 
 // P1 0x092882..0x092897, routine
 bool CampaignActor::f_092882(u32 a0) {
+    r.cycles += (r32(a0) != 0x92C38U ? 30U : 32U) + 36U;
     if (r32(a0) != 0x92C38U) return false;
     return true;
 }
@@ -28096,6 +28204,7 @@ void CampaignActor::f_0966CC() {
 auto CampaignActor::f_0966F4(u16 d0, u16 d2, u8 d4, u32 a0, u32 a1) -> R0966F4 {
     const auto v = u16(s16(d0 << 4) >> 4);
     const auto a2 = r32(a0 + 0x3CU);
+    r.cycles += 64U + (a2 == 0xFFFFFFFFU ? 2U + 16U : 24U + 4U + 40U);      // as update_stage_layer_column_heights_in_work_ram
     if (a2 == 0xFFFFFFFFU) return {v, d4, a1};
     const auto a1_2 = r32(a0 + 0x2CU);
     u8 d4_2 = d4;
@@ -28106,23 +28215,30 @@ auto CampaignActor::f_0966F4(u16 d0, u16 d2, u8 d4, u32 a0, u32 a1) -> R0966F4 {
     while (ok) {
         const auto v_2 = u16(d4_2 & 0x1FU);
         const u32 a3 = a0 + 0x40U + s16(v_2 + v_2);
+        r.cycles += 50U + 18U;
         if (d0_2 < r16(a1_2 + 8U)) {
+            r.cycles += a2_2 != 0U ? 20U : 22U + 22U;
             if (a2_2 != 0U) {
                 u32 a2_3 = a2_2;
                 u32 a2_4{};
                 while (ok) {
                     const auto v_3 = u32(r16(a2_3));
+                    r.cycles += u16(v_3) == 0U ? 18U : 20U + 14U;
                     if (u16(v_3) == 0U || d0_2 >= u16(v_3)) {
                         a2_4 = a2_3;
                         break;
                     }
+                    r.cycles += 2U + 18U;
                     a2_3 = a2_3 - 4U;
                 }
                 while (ok) {
+                    r.cycles += 22U;
                     if (d0_2 < r16(a2_4 + 4U)) break;
+                    r.cycles += 2U + 18U;
                     a2_4 = a2_4 + 4U;
                 }
                 const auto v_4 = u32(r8(a2_4 + 3U));
+                r.cycles += u8(v_4) >= 0x20U ? 32U + 42U : 30U + 68U;
                 if (u8(v_4) < 0x20U) {
                     w8(a3 + 1U, v_4);
                     w8(a3, (0U - r8(a2_4 + 2U) + 1U + r16(a0 + 0x32U)) << 3);
@@ -28136,6 +28252,7 @@ auto CampaignActor::f_0966F4(u16 d0, u16 d2, u8 d4, u32 a0, u32 a1) -> R0966F4 {
                 a2_5 = a2_2;
             }
         } else {
+            r.cycles += 2U + 26U + 10U + ((r8(a0 + 0x80U) & 8U) != 0U ? 2U + 16U : 0U);
             if ((r8(a0 + 0x80U) & 8U) != 0U) w16(a3, r16(a3) & 0xFF00U);
             a2_5 = a2_2;
         }
@@ -28713,6 +28830,7 @@ void CampaignActor::f_09F1B6(u8 d0) {
 
 // P1 0x09F1BC..0x09F1E7, routine
 bool CampaignActor::f_09F1BC(u16 d0) {
+    r.cycles += (d0 != 0U ? 14U + 12U : 16U + 22U) + (r32(d0 != 0U ? 0x10E7E6U : 0x10E7E2U) != 0U ? 30U : 32U) + 36U;
     if (r32(d0 != 0U ? 0x10E7E6U : 0x10E7E2U) != 0U) return true;
     return false;
 }

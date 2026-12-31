@@ -71,6 +71,9 @@ public:
     [[nodiscard]] bool stopped() const noexcept { return stopped_; }
     // How far the song is faded in, up to 0xFF.
     [[nodiscard]] std::uint8_t song_volume() const noexcept;
+    // Whose voices they are, for a mixer that treats music and effects apart: bits 0..3 FM, 4..9 ADPCM-A, 10 ADPCM-B, 11..13 the
+    // square waves; 1 for a voice that a song has or had last, 0 for an effect.
+    [[nodiscard]] std::uint16_t voices_of_songs() const noexcept;
     [[nodiscard]] SoundRam& ram() noexcept { return ram_; }
     [[nodiscard]] const SoundRam& ram() const noexcept { return ram_; }
 

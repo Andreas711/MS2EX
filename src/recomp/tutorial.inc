@@ -31,7 +31,7 @@ bool spawn_instruction_tank(CartridgeRam& r, std::uint32_t parent) {
 }
 
 bool setup_tutorial(CartridgeRam& r, std::span<const std::uint8_t> p1, std::span<const std::uint8_t> p2,
-                    std::uint32_t a, std::vector<LspcRegisterWrite>& writes) {
+                    std::uint32_t a, FrameList<LspcRegisterWrite>& writes) {
     // $0C528C. This scene has a fixed camera and a single player, no event stream.
     auto& b = r.bytes;
     if (!replace_root_object_handler_in_work_ram(r, 0x101494, 0x92C12).valid) return false;

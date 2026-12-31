@@ -20,9 +20,9 @@ std::optional<StageMapDescriptor> parse_stage_map(std::span<const std::uint8_t> 
     return StageMapDescriptor{address, auxiliary, columns, rows, p2_offset};
 }
 
-std::optional<std::vector<StagePaletteEntry>> parse_stage_palettes(std::span<const std::uint8_t> p1,
+std::optional<FrameList<StagePaletteEntry>> parse_stage_palettes(std::span<const std::uint8_t> p1,
                                                                    std::size_t offset) {
-    std::vector<StagePaletteEntry> entries;
+    FrameList<StagePaletteEntry> entries;
     while (offset <= p1.size() && p1.size() - offset >= 2) {
         const auto slot = be16(p1, offset);
         if (slot == 0xFFFF) return entries;
@@ -81,13 +81,13 @@ std::optional<StageClip> clip_stage_rect(std::uint16_t raw_x, std::uint16_t raw_
         static_cast<std::uint16_t>(dx & 31), static_cast<std::uint16_t>((~dy) & 31)};
 }
 
-std::optional<std::vector<StageDrawCell>> plan_stage_cells(std::span<const std::uint8_t> p2,
+std::optional<FrameList<StageDrawCell>> plan_stage_cells(std::span<const std::uint8_t> p2,
     const StageMapDescriptor& map, const StageClip& clip, std::uint16_t sprite_base,
     std::span<const std::uint8_t> column_offsets, std::uint8_t row_bias) {
     if (column_offsets.size() < 64 || !clip.width || !clip.height || clip.ring_x >= 32 || clip.ring_y >= 32 ||
         sprite_base >= 0x1E0 || static_cast<std::size_t>(clip.x) + clip.width > map.columns ||
         static_cast<std::size_t>(clip.y) + clip.height > map.rows) return std::nullopt;
-    std::vector<StageDrawCell> result;
+    FrameList<StageDrawCell> result;
     result.reserve(static_cast<std::size_t>(clip.width) * clip.height);
     for (std::uint32_t column = 0; column < clip.width; ++column) {
         const auto ring = static_cast<std::uint16_t>((clip.ring_x + column) & 31U);
@@ -108,14 +108,14 @@ std::optional<std::vector<StageDrawCell>> plan_stage_cells(std::span<const std::
     return result;
 }
 
-std::optional<std::vector<StageTerrainByte>> plan_stage_terrain(
+std::optional<FrameList<StageTerrainByte>> plan_stage_terrain(
     std::span<const std::uint8_t> p2, const StageMapDescriptor& map, const StageClip& clip) {
     if (map.auxiliary_address < 0x200000U || map.auxiliary_address >= 0x300000U ||
         !clip.width || !clip.height || clip.width > 32 || clip.height > 32 || clip.ring_x >= 32 || clip.ring_y >= 32 ||
         static_cast<std::size_t>(clip.x) + clip.width > map.columns ||
         static_cast<std::size_t>(clip.y) + clip.height > map.rows) return std::nullopt;
     const auto start = static_cast<std::size_t>(map.auxiliary_address - 0x100000U);
-    std::vector<StageTerrainByte> result;
+    FrameList<StageTerrainByte> result;
     result.reserve(static_cast<std::size_t>(clip.width) * clip.height * 4U);
     for (std::uint32_t column = 0; column < clip.width; ++column) {
         const auto grid_column = ((clip.ring_x + column) & 31U) * 128U;
@@ -131,13 +131,13 @@ std::optional<std::vector<StageTerrainByte>> plan_stage_terrain(
     return result;
 }
 
-std::optional<std::vector<std::uint16_t>> plan_stage_terrain_clear(
+std::optional<FrameList<std::uint16_t>> plan_stage_terrain_clear(
     const StageMapDescriptor& map, const StageClip& clip) {
     if (map.auxiliary_address != 0xffffffffU || !clip.width || !clip.height ||
         clip.width > 32 || clip.height > 32 || clip.ring_x >= 32 || clip.ring_y >= 32 ||
         static_cast<std::size_t>(clip.x) + clip.width > map.columns ||
         static_cast<std::size_t>(clip.y) + clip.height > map.rows) return std::nullopt;
-    std::vector<std::uint16_t> result;
+    FrameList<std::uint16_t> result;
     result.reserve(static_cast<std::size_t>(clip.width) * clip.height * 4U);
     for (std::uint32_t column = 0; column < clip.width; ++column) {
         const auto grid_column = ((clip.ring_x + column) & 31U) * 128U;
@@ -192,7 +192,7 @@ std::optional<TerrainOverlayWindow> prepare_terrain_overlay(std::uint16_t actor_
                                 static_cast<std::uint16_t>(-(asr3(top) + 63)), metadata[2], metadata[3]};
 }
 
-std::optional<std::vector<TerrainOverlayByte>> plan_terrain_overlay(std::span<const std::uint8_t> grid,
+std::optional<FrameList<TerrainOverlayByte>> plan_terrain_overlay(std::span<const std::uint8_t> grid,
     const TerrainOverlayWindow& window, std::span<const std::uint8_t> metadata) {
     if (grid.size() != 0x1000U || metadata.size() < 10 || window.width == 0 || window.height == 0 ||
         window.width > 64 || window.height > 64 || metadata[2] != window.width || metadata[3] != window.height ||
@@ -201,7 +201,7 @@ std::optional<std::vector<TerrainOverlayByte>> plan_terrain_overlay(std::span<co
                       (static_cast<std::uint32_t>(metadata[8]) << 8) | metadata[9];
     std::array<std::uint8_t, 0x1000> shadow{};
     std::copy(grid.begin(), grid.end(), shadow.begin());
-    std::vector<TerrainOverlayByte> result;
+    FrameList<TerrainOverlayByte> result;
     for (unsigned column = 0; column < window.width; ++column) {
         const auto x = static_cast<std::uint16_t>(window.x + column);
         if (static_cast<std::uint16_t>(x - window.left) >= 64U) continue;

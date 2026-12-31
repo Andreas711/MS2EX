@@ -414,7 +414,7 @@ bool run_campaign_actor(CartridgeRam& ram, std::span<const std::uint8_t> p1, std
 
 std::optional<bool> run_campaign_animation_callback(CartridgeRam& ram, std::span<const std::uint8_t> p1,
     std::span<const std::uint8_t> p2, std::uint32_t a6, std::uint32_t callback, std::uint32_t payload,
-    std::uint8_t bios_d00046, std::vector<LspcRegisterWrite>& lspc) {
+    std::uint8_t bios_d00046, FrameList<LspcRegisterWrite>& lspc) {
     if (p1.size() != 0x100000U || p2.size() != 0x200000U) return std::nullopt;
     const NativeActorHost host{bios_d00046, std::nullopt};
     NativeActorDispatchResult out{};

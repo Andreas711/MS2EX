@@ -5,6 +5,7 @@
 
 #include "mslug2/hal/storage.h"
 #include "mslug2/hal/video.h"
+#include "mslug2/video/scene.h"
 
 #include <cstdint>
 #include <span>
@@ -22,5 +23,7 @@ void clear_layer(hal::FrameBuffer& layer);
 // Puts the lines [first, last) of the enlarged layer over a picture of this width, beginning at its column `left`. `out` holds only
 // these lines, 0xFFRRGGBB.
 void draw_layer(const hal::FrameBuffer& layer, int left, int width, int scale, int first, int last, std::span<std::uint32_t> out);
+// The same for a picture that is a list: into what is in front, in the middle of it.
+void put_layer(const hal::FrameBuffer& layer, video::Scene& scene);
 
 }  // namespace mslug2::runtime

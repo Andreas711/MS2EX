@@ -19,6 +19,7 @@
 #include "mslug2/runtime/player_options.h"
 #include "mslug2/runtime/session_machine.h"
 #include "mslug2/runtime/smooth_screen.h"
+#include "mslug2/runtime/sound_mixer.h"
 #include "phone.h"
 #include "sdl_platform.h"
 #include "udp_link.h"
@@ -280,6 +281,7 @@ constexpr const char* kUsage =
     "usage: MSlug2 [--roms PLACE] [--scale N] [--periods N] [--screenshot FILE.bmp] [--missions] [--attract] [--unpaced]\n"
     "              [--volume N] [--silent] [--slowdown | --no-slowdown] [--smooth | --no-smooth] [--rate N] [--wide | --no-wide]\n"
     "              [--full-screen] [--touch] [--four-players] [--first-gamepad 1|2]\n"
+    "              [--new-renderer [--light] [--tube]] [--new-sound [--music N] [--effects N] [--room N] [--soft-samples]]\n"
     "              [--save FILE] [--no-save] [--card FILE] [--host [PORT] | --join ADDRESS] [--friend ADDRESS] [--delay N]\n"
     "              [--mods NAME,NAME | --no-mods] [--mods-dir DIR]\n"
     "              [--lives N] [--difficulty N] [--continues on|off] [--play-time N] [--blood on|off] [--demo-sound on|off]\n"
@@ -301,6 +303,13 @@ constexpr const char* kUsage =
     "  --wide            fill the window, with up to 448 pixels on a line instead of 320 (key F9 switches during play; the game\n"
     "                    itself stays the same, see docs/widescreen.md)\n"
     "  --no-wide         the original's width (the default until F9 is pressed)\n"
+    "  --new-renderer    experimental: the graphics card draws the picture (docs/new-engine.md)\n"
+    "  --light           with --new-renderer: fire, flashes and shots shine on what is around them\n"
+    "  --tube            with --new-renderer: like the screen of an arcade machine\n"
+    "  --new-sound       experimental: music and effects apart, and no hard clipping (docs/new-engine.md)\n"
+    "  --music N, --effects N   with --new-sound: their volumes in percent, 0 to 100 (default 100)\n"
+    "  --room N          with --new-sound: echo of the effects in percent, 0 to 100 (default 0)\n"
+    "  --soft-samples    with --new-sound: shots and voices with less treble\n"
     "  --save FILE       where the high scores are kept (default save/mslug2.sav beside the ROM directory)\n"
     "  --no-save         begin with the default high scores and keep none\n"
     "  --card FILE       a memory card in the machine's slot: 2048 bytes, as MAME keeps them; a new file is a new card\n"
@@ -526,6 +535,20 @@ int play(Options& options) {
 
     const auto four = std::make_unique<runtime::SecondPair>();      // must outlive the session
     const auto session = std::make_unique<runtime::GameSession>(storage);
+    // The new sound: the session writes down what each voice does, and this makes a sound of its own from it.
+    std::unique_ptr<runtime::SoundMixer> mixer;
+    const auto use_mixer = [&] {
+        if (!chosen.is_on("new-sound")) {
+            session->log_voices(nullptr);
+            mixer.reset();
+            return;
+        }
+        if (!mixer) mixer = std::make_unique<runtime::SoundMixer>();
+        const auto part = [&](std::string_view name) { return static_cast<float>(chosen.number(name)) / 100.0F; };
+        mixer->set({part("music"), part("effects"), part("room"), chosen.is_on("soft-samples")});
+        session->log_voices(&mixer->log());
+    };
+    use_mixer();
     // What the next game begins with: scores, card and the operator's settings. False, with a reason, if the card's file is none.
     std::filesystem::path backup_path, card_path;
     std::optional<RecordedBackup> backup, card_file;
@@ -615,26 +638,33 @@ int play(Options& options) {
     struct {
         bool smooth = false, wide = false;
         int rate = 0;           // pictures per second at most; 0: the screen's
+        bool card = false;      // the new renderer
     } display;
+    std::string display_problem;
+    const auto use_look = [&] { platform.set_look({chosen.is_on("light"), chosen.is_on("tube")}); };
     const auto use_display = [&] {
-        display = {chosen.is_on("smooth"), chosen.is_on("wide"), chosen.number("rate")};
+        display = {chosen.is_on("smooth"), chosen.is_on("wide"), chosen.number("rate"), chosen.is_on("new-renderer")};
 #ifdef __ANDROID__
         platform::want_fast_screen(display.smooth);
 #endif
         smooth.reset();
         screen.reset();
+        use_look();
+        display_problem = platform.use_card(display.card) ? "" : "The new renderer does not work here: " + platform.card_error() + ". The usual one goes on.";
         platform.fill_window(display.wide);
-        if (!display.smooth && !display.wide) return;
+        if (!display.smooth && !display.wide && platform.card() == nullptr) return;
         if (!workers) workers.emplace(4U);
         smooth = std::make_unique<runtime::SmoothDisplay>(*session, storage, &mods.rules, runtime::SmoothDisplay::Options{display.smooth, display.wide});
         screen.emplace(platform, platform, display.rate, [&workers](int parts, const std::function<void(int)>& part) { workers->run(parts, part); }, display.smooth);
+        if (platform.card() != nullptr) screen->use_scenes(&platform);
     };
     use_display();
     if (display.wide) platform.fit_window(smooth->width());
     // `frame` is the exact picture that the last period showed.
     const auto update_frame = [&] { if (smooth && smooth->available()) smooth->exact_picture(*frame); };
     std::string message;
-    std::string notice = !mod_problem.empty() ? mod_problem : card_problem;
+    std::string notice = !mod_problem.empty() ? mod_problem : !card_problem.empty() ? card_problem : display_problem;
+    if (!display_problem.empty()) std::cerr << "MSlug2: " << display_problem << '\n';
     if (notice.empty() && !options.automated() && !touch && !kept.is_on("seen"))
         notice = "Escape shows the menu with all options and keys. " + key(Action::coin) + " inserts a coin, " + key(Action::start) + " starts.";
     unsigned notice_frames = notice.empty() ? 0U : 600U;
@@ -874,7 +904,15 @@ int play(Options& options) {
                 }
                 for (const auto name : changed) {
                     keep(name);
+                    // What only the new renderer or the new sound can do switches it on.
+                    const bool look = name == "light" || name == "tube", mix = name == "music" || name == "effects" || name == "room" || name == "soft-samples";
+                    if ((look && chosen.is_on(name)) || mix) {
+                        chosen.set_on(look ? "new-renderer" : "new-sound", true);
+                        keep(look ? "new-renderer" : "new-sound");
+                    }
                     if (name == "sound" || name == "volume") use_sound();
+                    if (name == "new-sound" || mix) use_mixer();
+                    if (look) use_look();
                     if (name == "full-screen") platform.set_full_screen(chosen.is_on(name));
                     if (name == "first-gamepad") platform.set_keys(chosen);
                     if (name == "scale") platform.set_window_scale(chosen.number(name));
@@ -982,16 +1020,26 @@ int play(Options& options) {
         if (events.smooth) choose("smooth", !chosen.is_on("smooth"));
         if (events.wide) choose("wide", !chosen.is_on("wide"));
         if (events.slowdown) choose("slowdown", !chosen.is_on("slowdown"));
-        if (display.smooth != chosen.is_on("smooth") || display.wide != chosen.is_on("wide") || display.rate != chosen.number("rate")) {
+        const bool card_gone = display.card && platform.card() == nullptr && display_problem.empty();
+        if (card_gone) chosen.set_on("new-renderer", false);        // for this time only
+        if (display.smooth != chosen.is_on("smooth") || display.wide != chosen.is_on("wide") || display.rate != chosen.number("rate") || display.card != chosen.is_on("new-renderer")) {
             update_frame();
-            const bool other_shape = display.wide != chosen.is_on("wide");
+            const bool other_shape = display.wide != chosen.is_on("wide"), other_card = display.card != chosen.is_on("new-renderer");
             use_display();
             if (other_shape) platform.fit_window(smooth ? smooth->width() : video::kScreenWidth);
             if (!new_mods) {
                 notice = display.wide ? "Wide picture" : "";
                 if (display.smooth) notice += (notice.empty() ? "Smooth display, " : ", smooth, ") + std::to_string(static_cast<int>(screen->rate() + 0.5)) + " pictures per second";
                 notice = notice.empty() ? "The original's picture." : notice + ".";
+                if (other_card) notice += platform.card() != nullptr ? " Drawn by your graphics card." : " Drawn as before.";
                 notice_frames = 120U;
+            }
+            if (card_gone) display_problem = "The graphics card does not answer any more: " + platform.card_error() + ". The usual renderer goes on.";
+            if (!display_problem.empty()) {
+                std::cerr << "MSlug2: " << display_problem << '\n';
+                notice = display_problem;
+                notice_frames = 480U;
+                if (card_gone) display_problem.clear();
             }
         }
         // In a game over the network the host's choice counts.
@@ -1053,7 +1101,7 @@ int play(Options& options) {
         }
         if (playing_online() && !session->stopped()) message.clear();       // a guess that led to a stop was wrong
         if (ran) {
-            platform.play(session->sound());
+            platform.play(mixer ? mixer->mix() : session->sound());
         } else {
             ++stalled;
             --shown;
@@ -1100,7 +1148,7 @@ int play(Options& options) {
         online->game.leave();
     }
     if (!session->stopped()) std::cout << "Ran " << session->logic_frames() << " game frames without a stop" << std::endl;
-    if (screen) std::cout << (display.smooth ? "Smooth display: " : "Wide display: ") << screen->pictures() << " pictures at " << screen->rate() << " per second" << std::endl;
+    if (screen) std::cout << (display.smooth ? "Smooth display: " : display.wide ? "Wide display: " : "New renderer: ") << screen->pictures() << " pictures at " << screen->rate() << " per second" << std::endl;
     update_frame();
     if (online_menu.is_open()) {
         online_menu.draw(*frame, storage.tiles());

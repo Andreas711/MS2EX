@@ -3854,6 +3854,7 @@ void CampaignActor::f_0A1222() {
 
 // P1 0x0A12BA..0x0A12F7, routine
 u32 CampaignActor::f_0A12BA(u16 d0) {
+    r.cycles += 198U;       // through the JMP, but not the caller's JSR
     const u32 d0_2 = d0 * 0xAU;
     return f_096C62(u32(r8(d0_2 + 0xA291AU)), u16(r8(d0_2 + 0xA291BU)), u16(r8(d0_2 + 0xA291CU)), u16(r8(d0_2 + 0xA291DU)), r8(d0_2 + 0xA291EU), r8(d0_2 + 0xA291FU), 0x10C538U, r32(d0_2 + 0xA2916U));
 }

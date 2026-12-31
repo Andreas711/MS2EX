@@ -70,8 +70,8 @@ constexpr float kAudioCorrection = 0.005F;
 
 }  // namespace
 
-bool SdlPlatform::open(const std::string& title, int scale, bool touch) {
-    SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE;
+bool SdlPlatform::open(const std::string& title, int scale, bool touch, bool hidden) {
+    SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | (hidden ? SDL_WINDOW_HIDDEN : 0U);
     touch_ = controls_shown_ = touch;
     if (touch) SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 #ifdef SDL_PLATFORM_ANDROID
@@ -96,6 +96,74 @@ bool SdlPlatform::make_renderer() {
     renderer_.reset(SDL_CreateRenderer(window_.get(), nullptr));
     if (renderer_ && waits_) (void)wait_for_screen(true);
     return renderer_ && prepare(video::kScreenWidth, video::kScreenHeight);
+}
+
+bool SdlPlatform::use_card(bool on) {
+    if (on == (card_ != nullptr)) return true;
+    // There can be only one of them for a window.
+    texture_.reset();
+    renderer_.reset();
+    overlay_.reset();
+    if (on) {
+        card_ = Card::open(window_.get());
+        if (card_ && (!waits_ || card_->wait_for_screen(true)) && fit_overlay()) return true;
+        card_error_ = SDL_GetError();
+    }
+    card_.reset();
+    renderer_.reset();
+    overlay_.reset();
+    return make_renderer() && !on;
+}
+
+bool SdlPlatform::output_size(int& width, int& height) const {
+    return card_ ? SDL_GetWindowSizeInPixels(window_.get(), &width, &height) : SDL_GetRenderOutputSize(renderer_.get(), &width, &height);
+}
+
+bool SdlPlatform::fit_overlay() {
+    int width = 0, height = 0;
+    if (!output_size(width, height)) return false;
+    width = std::max(width, 1);
+    height = std::max(height, 1);
+    if (renderer_ && overlay_ && overlay_->w == width && overlay_->h == height) return true;
+    renderer_.reset();
+    presentation_set_ = false;
+    overlay_shows_.clear();
+    overlay_.reset(SDL_CreateSurface(width, height, SDL_PIXELFORMAT_ARGB8888));
+    if (overlay_) renderer_.reset(SDL_CreateSoftwareRenderer(overlay_.get()));
+    return renderer_ != nullptr;
+}
+
+Card::Overlay SdlPlatform::draw_overlay(std::string_view message, int logical_width) {
+    if (message.empty() && !controls_shown_) return {};
+    // What it is to show. It is drawn, and sent to the card, only when that changes.
+    std::string shows = std::to_string(logical_width) + (fill_ ? 'f' : ' ') + std::string(message);
+    const auto shapes = controls_.shapes();
+    if (controls_shown_)
+        for (const auto& shape : shapes) {
+            for (const float number : {shape.middle.x, shape.middle.y, shape.half_width, shape.half_height}) shows += ' ' + std::to_string(number);
+            shows += ' ' + std::to_string(shape.color) + (shape.pressed ? '+' : '-') + std::string(shape.label);
+        }
+    if (shows == overlay_shows_) return {overlay_.get(), false};
+    overlay_shows_ = std::move(shows);
+    SDL_SetRenderDrawBlendMode(renderer_.get(), SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(renderer_.get(), 0, 0, 0, 0);
+    SDL_RenderClear(renderer_.get());
+    if (!message.empty()) draw_message(message, logical_width);
+    if (controls_shown_) draw_controls();
+    SDL_FlushRenderer(renderer_.get());
+    return {overlay_.get(), true};
+}
+
+bool SdlPlatform::present_scene(const video::Scene& scene, std::string_view message) {
+    if (!card_) return renderer_ != nullptr;        // it gave up during this display period
+    const int logical_width = fill_ ? std::max(static_cast<int>(shape() * video::kScreenHeight), 64) : scene.width / scene.scale;
+    SDL_FRect picture{};
+    if (fit_overlay() && set_presentation(logical_width) && SDL_GetRenderLogicalPresentationRect(renderer_.get(), &picture) &&
+        card_->show(scene, look_, {picture.x, picture.y, picture.w, picture.h, soft()}, draw_overlay(message, logical_width))) return true;
+    // The graphics driver was exchanged or gave up. The usual renderer goes on with the next picture.
+    card_error_ = SDL_GetError();
+    (void)use_card(false);
+    return renderer_ != nullptr;
 }
 
 bool SdlPlatform::open_audio(float volume) {
@@ -145,6 +213,8 @@ SdlPlatform::~SdlPlatform() {
     for (auto& gamepad : gamepads_) gamepad.reset();
     texture_.reset();
     renderer_.reset();
+    overlay_.reset();
+    card_.reset();
     window_.reset();
     if (initialized_) SDL_Quit();
 }
@@ -209,7 +279,7 @@ WindowEvents SdlPlatform::poll_events() {
             texture_.reset();               // made anew for the next picture
             break;
         case SDL_EVENT_RENDER_DEVICE_LOST:  // the graphics driver was exchanged or gave up
-            (void)make_renderer();          // if that does not work, neither will the next picture
+            if (!card_) (void)make_renderer();          // if that does not work, neither will the next picture
             break;
         case SDL_EVENT_GAMEPAD_ADDED: {
             // SDL can announce one twice: connected, and its buttons found out. It stays one player.
@@ -488,6 +558,15 @@ void SdlPlatform::draw_controls() {
 }
 
 bool SdlPlatform::present(const hal::FrameBuffer& frame, std::string_view message) {
+    if (card_) {        // a picture of text only
+        still_.scale = soft() || look_.tube ? 4 : 1;
+        still_.width = video::kScreenWidth * still_.scale;
+        still_.strips.assign(1U, {0, 0, video::Scene::plain, static_cast<std::uint8_t>(video::kScreenHeight), static_cast<std::uint16_t>(still_.width), {0xFF000000U}});
+        still_.front_columns = video::kScreenWidth;
+        still_.front.resize(frame.pixels.size());
+        std::ranges::transform(frame.pixels, still_.front.begin(), [](std::uint32_t pixel) { return pixel | 0xFF000000U; });
+        return present_scene(still_, message);
+    }
     const int scale = soft() ? 4 : 1;        // the average is only to be seen at the pixels' edges
     return show(video::kScreenWidth * scale, video::kScreenHeight * scale, message, [&](int y, std::uint32_t* out) {
         const auto* const from = frame.pixels.data() + y / scale * video::kScreenWidth;
@@ -497,14 +576,14 @@ bool SdlPlatform::present(const hal::FrameBuffer& frame, std::string_view messag
 
 double SdlPlatform::shape() const {
     int width = 0, height = 0;
-    if (!SDL_GetRenderOutputSize(renderer_.get(), &width, &height) || width <= 0 || height <= 0) return 0.0;
+    if (!output_size(width, height) || width <= 0 || height <= 0) return 0.0;
     const double shape = static_cast<double>(width) / height;
     return touch_ ? std::min(shape, kWidestShape) : shape;
 }
 
 int SdlPlatform::scale(int picture_width) const {
     int width = 0, height = 0;
-    if (!SDL_GetRenderOutputSize(renderer_.get(), &width, &height)) return 1;
+    if (!output_size(width, height)) return 1;
     return std::max(1, std::min(width / picture_width, height / video::kScreenHeight));
 }
 
@@ -515,7 +594,7 @@ double SdlPlatform::refresh_rate() const {
 
 bool SdlPlatform::wait_for_screen(bool wait) {
     waits_ = wait;
-    return SDL_SetRenderVSync(renderer_.get(), wait ? 1 : 0);
+    return card_ ? card_->wait_for_screen(wait) : SDL_SetRenderVSync(renderer_.get(), wait ? 1 : 0);
 }
 
 bool SdlPlatform::present_enlarged(std::span<const std::uint32_t> pixels, int width, int scale, std::string_view message) {
@@ -536,6 +615,16 @@ bool SdlPlatform::prepare(int width, int height) {
     return texture_ != nullptr;
 }
 
+bool SdlPlatform::set_presentation(int logical_width) {
+    if (logical_width == logical_width_ && fill_ == filled_ && presentation_set_) return true;
+    const auto way = touch_ ? SDL_LOGICAL_PRESENTATION_LETTERBOX : fill_ ? SDL_LOGICAL_PRESENTATION_STRETCH : SDL_LOGICAL_PRESENTATION_INTEGER_SCALE;
+    // Without the second call SDL 3.2.8 forgets where the picture begins in the first drawing of a new renderer.
+    if (!SDL_SetRenderLogicalPresentation(renderer_.get(), logical_width, video::kScreenHeight, way) || !SDL_SetRenderViewport(renderer_.get(), nullptr)) return false;
+    logical_width_ = logical_width;
+    filled_ = fill_;
+    return presentation_set_ = true;
+}
+
 template <typename Line>
 bool SdlPlatform::show(int width, int height, std::string_view message, Line&& line) {
     const SDL_Rect used{0, 0, width + 1, height + 1};
@@ -550,13 +639,7 @@ bool SdlPlatform::show(int width, int height, std::string_view message, Line&& l
     SDL_UnlockTexture(texture_.get());
     // The renderer's units are the game's pixels, for the message.
     const int logical_width = fill_ ? std::max(static_cast<int>(shape() * video::kScreenHeight), 64) : width * video::kScreenHeight / height;
-    if (logical_width != logical_width_ || fill_ != filled_ || !presentation_set_) {
-        const auto way = touch_ ? SDL_LOGICAL_PRESENTATION_LETTERBOX : fill_ ? SDL_LOGICAL_PRESENTATION_STRETCH : SDL_LOGICAL_PRESENTATION_INTEGER_SCALE;
-        if (!SDL_SetRenderLogicalPresentation(renderer_.get(), logical_width, video::kScreenHeight, way)) return false;
-        logical_width_ = logical_width;
-        filled_ = fill_;
-        presentation_set_ = true;
-    }
+    if (!set_presentation(logical_width)) return false;
     const SDL_FRect picture{0.0F, 0.0F, static_cast<float>(width), static_cast<float>(height)};
     SDL_SetRenderDrawColor(renderer_.get(), 0, 0, 0, 255);
     SDL_RenderClear(renderer_.get());

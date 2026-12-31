@@ -198,6 +198,22 @@ int stage_animation() {
         const auto resumed = step_player_animation_vm(synth_p2, resumed_vm);
         if (!resumed || resumed->callback != 0U || resumed->state.flash_timer != 2U) return stage_failure(__FILE__, __LINE__);
 
+        // The callbacks that the step runs itself cost what the original's cost: 0x0031E2 two instructions with the RTS (36),
+        // 0x04A606 its own three (56), the LEA at 0x002ED6 (8) and the refresh, here on a node that was never refreshed.
+        const auto callback_cycles = [&](std::uint32_t callback, bool parent) -> std::uint32_t {
+            put_at(0xC0, {0x14, 0x06, static_cast<std::uint8_t>(callback >> 24U), static_cast<std::uint8_t>(callback >> 16U),
+                static_cast<std::uint8_t>(callback >> 8U), static_cast<std::uint8_t>(callback), 0x00, 0x01, 0x28, 0x00});
+            PlayerAnimationVmState one{};
+            one.track.script_address = 0x002000C0U;
+            one.motion_snapshot = true;
+            one.motion_has_parent = parent;
+            one.motion_clock = 5U;
+            const auto result = step_player_animation_vm(synth_p2, one);
+            return result ? result->cycles : 0U;
+        };
+        const auto turn = callback_cycles(0x000031E2U, false), lift = callback_cycles(0x0004A606U, false), lift_with_parent = callback_cycles(0x0004A606U, true);
+        if (turn == 0U || lift != turn - 36U + 56U + 8U + 112U + 74U + 58U || lift_with_parent != lift + 86U) return stage_failure(__FILE__, __LINE__);
+
         PlayerAnimationVmState loop_vm{};
         loop_vm.track.script_address = 0x00200078U;
         if (step_player_animation_vm(synth_p2, loop_vm, 8U)) return stage_failure(__FILE__, __LINE__);

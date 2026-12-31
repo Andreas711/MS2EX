@@ -6889,6 +6889,8 @@ It fails (`ok` false, `nullopt` outside) only where the original does: an addres
 
 **Cycles.** This code and the other routines that actors share add the 68000 cycles of the path they took to `CartridgeRam::cycles`. The counts follow the instruction timing tables, with the
 entry's RTS and without the caller's JSR. The pacing model reads them ([runtime-plan.md](runtime-plan.md), "Original pacing"); they change nothing in a frame's result.
+Since 2026-12-31 these count too: the path scripts' `0x010DEC` with `0x011018`, the second copies of the map drawing `0x096C62` and of the column heights `0x0966F4` that the campaign code uses, `0x0A12BA`, `0x0022D4`, `0x0030B2`, `0x003170`, `0x0032A8`, `0x003400`, `0x003462`, `0x078678`, `0x08C6B6`, `0x08C848`, `0x08FC02`, `0x092882` and `0x09F1BC`, the paths of `0x08E03A`, the heat shimmer's VBlank callback `0x0537EC` (what it takes beyond the RTS at `0x000DAC`), and the animation
+scripts' own calls of `0x04A5F8` and `0x04A606` (a step up or down with a refresh of the position), which were 408 cycles short.
 `check_branches.py --shared SEED` lets silent MAME and native code run the same routine from the same work RAM and compares the cycles of every call as well as its result. Of 13,751
 calls with seed 7, 13,661 agree and in 86 the original itself fails. Four differ or are declined, all from work RAM that play cannot hold: a full sprite list, which leaves P2's bank 0
 in place ("Differences that remain" above; `0x002A52`, `0x096F36`), and animation counters 32 steps behind or a pass count that never comes round, for which native code stops after 64 steps

@@ -259,8 +259,16 @@ void test_words() {
 
 }  // namespace
 
+// The new sound by itself is the chip's: whatever changes it has to be asked for.
+void test_new_sound() {
+    const runtime::PlayerOptions options;
+    CHECK(!options.is_on("new-sound") && !options.is_on("soft-samples"));
+    CHECK(options.number("music") == 100 && options.number("effects") == 100 && options.number("room") == 0);
+}
+
 int main() {
     test_values();
+    test_new_sound();
     test_steps();
     test_file();
     test_keys();

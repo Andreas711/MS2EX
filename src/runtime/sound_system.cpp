@@ -109,6 +109,7 @@ void SoundSystem::run_period() {
     thirds_ += kThirdsPerPeriod;
     sample_count_ = thirds_ / 3U;
     thirds_ %= 3U;
+    if (log_ != nullptr) log_->count = driver_ ? sample_count_ : 0U;
     if (!driver_) {
         sample_count_ = 0U;
         return;
@@ -124,8 +125,13 @@ void SoundSystem::run_period() {
             driver_->tick();                        // does nothing without an interrupt since the last pass
         }
         apply_due_writes();
-        const auto sample = chip_->render();
-        samples_[i] = replacing_ ? with_replacements(sample) : sample;
+        auto* const log = log_ != nullptr ? &log_->samples[i] : nullptr;
+        const auto sample = chip_->render(log != nullptr ? &log->chip : nullptr);
+        if (log != nullptr) {
+            log->songs = driver_->voices_of_songs();
+            log->song = log->effects = {};
+        }
+        samples_[i] = replacing_ ? with_replacements(sample, log) : sample;
         now_ += 2U;
     }
     replacing_ = replacing_ && std::any_of(playing_.begin(), playing_.end(), [](const Playing& other) { return other.sound != nullptr; });
@@ -162,7 +168,7 @@ void SoundSystem::all_stopped(bool songs) {
     else for (auto& playing : std::span(playing_).subspan(1U)) playing.sound = nullptr;
 }
 
-hal::AudioSample SoundSystem::with_replacements(hal::AudioSample chip) noexcept {
+hal::AudioSample SoundSystem::with_replacements(hal::AudioSample chip, VoiceLog::Sample* log) noexcept {
     int left = chip.left, right = chip.right;
     for (auto& playing : playing_) {
         if (playing.sound == nullptr) continue;
@@ -187,8 +193,14 @@ hal::AudioSample SoundSystem::with_replacements(hal::AudioSample chip) noexcept 
             const int here = sound.samples[at * 2U + side], then = sound.samples[next * 2U + side];
             return (here + (then - here) * part / 0x8000) * volume / 0x100;
         };
-        left += mixed(0U);
-        right += mixed(1U);
+        const int one = mixed(0U), other = mixed(1U);
+        left += one;
+        right += other;
+        if (log != nullptr) {
+            auto& sum = &playing == playing_.data() ? log->song : log->effects;
+            sum[0] += one;
+            sum[1] += other;
+        }
         playing.position += sound.step;
     }
     const auto clipped = [](int value) { return static_cast<std::int16_t>(std::clamp(value, -0x8000, 0x7FFF)); };
@@ -199,6 +211,7 @@ void SoundSystem::skip_period() noexcept {
     if (period_done_) heard_count_ = 0U;
     period_done_ = true;
     sample_count_ = 0U;
+    if (log_ != nullptr) log_->count = 0U;
 }
 
 }  // namespace mslug2::runtime

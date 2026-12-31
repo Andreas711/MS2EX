@@ -23,6 +23,8 @@ int smooth_scale(int on_screen) {
 
 int filling_scale(int on_screen) { return std::clamp(on_screen, 3, 5); }
 
+int scene_scale(int on_screen, bool fills) { return fills ? std::clamp(on_screen, 3, kLargest) : on_screen <= kLargest ? std::max(on_screen, 1) : smooth_scale(on_screen); }
+
 double SteadyTime::at(std::uint64_t now_ns) {
     const auto now = static_cast<double>(now_ns);
     const double expected = last_ns_ + step_ns_;
@@ -78,6 +80,12 @@ bool SmoothScreen::show(SmoothDisplay& display, std::uint64_t end_ns, std::strin
 
 bool SmoothScreen::show_at(SmoothDisplay& display, double phase, std::string_view message) {
     if (const double shape = video_.shape(); shape > 0.0) display.set_shape(shape);
+    if (scenes_ != nullptr) {
+        display.prepare(phase, scene_scale(video_.scale(display.width()), display.wide()));
+        display.read_scene(scene_);
+        ++pictures_;
+        return scenes_->present_scene(scene_, message);
+    }
     const int on_screen = video_.scale(display.width()), scale = display.wide() ? filling_scale(on_screen) : smooth_scale(on_screen), height = video::kScreenHeight * scale;
     display.prepare(phase, scale);
     const auto width = static_cast<std::size_t>(display.view().width);

@@ -5795,6 +5795,7 @@ u32 CampaignActor::f_096C62(u32 d0, u16 d1, u16 d2, u16 d3, u8 d4, u8 d5, u32 a0
     u32 v_24{};
     u16 v_25{};
     u16 v_26{};
+    r.cycles += stage_layer_rect_cycles(r16(a1 + 8U), r16(a1 + 0xAU), r16(a0 + 0x2AU), r32(a1), r32(a1 + 4U), u16(d0), d1, d2, d3);
     v = u16(s16(d0 << 4) >> 4);
     d0_2 = (d0 & 0xFFFF0000U) | v;
     v_2 = u16(s16(d1 << 4) >> 4);

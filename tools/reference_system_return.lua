@@ -219,6 +219,7 @@ return_subscription=emu.add_machine_frame_notifier(function()
         trace:write(string.format("%d,%02x,%02x,%02x,%04x,%04x,%08x,%08x,%02x,%04x,%02x,%d,%06x,%06x,%02x,%02x\n",frame,r8(0x10fdae),
             r8(0x10fdaf),r8(0x10fd80),r16(0x10fdda),r16(0xd00034),r32(0x10fdb6),r32(0x10fdb0),r8(0x10fdb4),r16(0x10fdac),r8(0x10fec5),
             returns,r32(0x10114c),r32(0x1011f4),r8(0x10c313),r8(0x10008d)))
+        trace:flush()       -- a machine that restarts loads this script again: what this copy still held would end up in the other's file
         suppress=false
         if (returns>=stop_returns and frame-return_frame>=stop_after) or frame>=stop_frame then
             trace:close(); calls:close()

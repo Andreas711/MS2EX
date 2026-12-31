@@ -2,11 +2,14 @@
 
 // SDL3 backend of the HAL: window, keyboard and gamepads, clock, and the sound device, which only open_audio opens.
 
+#include "card.h"
+
 #include "mslug2/hal/audio.h"
 #include "mslug2/hal/clock.h"
 #include "mslug2/hal/input.h"
 #include "mslug2/hal/video.h"
 #include "mslug2/runtime/player_options.h"
+#include "mslug2/runtime/smooth_screen.h"
 #include "mslug2/runtime/touch_controls.h"
 
 #include <SDL3/SDL.h>
@@ -49,11 +52,11 @@ struct WindowEvents {
 };
 
 class SdlPlatform final : public hal::VideoOutput, public hal::InputSource, public hal::Clock,
-                          public hal::AudioOutput {
+                          public hal::AudioOutput, public runtime::SceneOutput {
 public:
     // Opens a window of `scale` times 320x224. `touch`: with controls on the screen, and a picture as high as the window. On Android it is
-    // the whole screen. On failure returns false; error() says why.
-    bool open(const std::string& title, int scale, bool touch = false);
+    // the whole screen. On failure returns false; error() says why. `hidden`: for tests.
+    bool open(const std::string& title, int scale, bool touch = false, bool hidden = false);
     // On a touch screen there is only a way back while a menu is open; everything else belongs to the menu.
     void show_menu_controls(bool menu_open);
     // Opens the default sound device at this volume (0..1). Without it play() does nothing.
@@ -75,6 +78,14 @@ public:
     void set_window_scale(int scale);
     // Lets the player choose a file, or a folder; poll_events brings the answer.
     void ask_for_file(bool folder);
+
+    // The new renderer (card.h) instead of SDL's, or back to that one. False if it does not work here; then nothing has changed
+    // and card_error() says why. While it is used, pictures come through present and present_scene.
+    bool use_card(bool on);
+    [[nodiscard]] Card* card() const { return card_.get(); }      // nullptr as well once it has given up
+    [[nodiscard]] const std::string& card_error() const { return card_error_; }
+    void set_look(Card::Look look) { look_ = look; }
+    bool present_scene(const video::Scene& scene, std::string_view message) override;
 
     bool present(const hal::FrameBuffer& frame, std::string_view message) override;
     void fill_window(bool fill) override { fill_ = fill; }
@@ -106,6 +117,12 @@ private:
     bool prepare(int width, int height);
     // Also when the one there was is lost.
     bool make_renderer();
+    // The renderer's units become the game's pixels.
+    bool set_presentation(int logical_width);
+    bool output_size(int& width, int& height) const;
+    // While the card is used, SDL's renderer draws the message and the controls on a surface as large as the window.
+    bool fit_overlay();
+    Card::Overlay draw_overlay(std::string_view message, int logical_width);
     // Shows a picture; line(y, out) writes the pixels of its line y.
     template <typename Line> bool show(int width, int height, std::string_view message, Line&& line);
 
@@ -135,6 +152,11 @@ private:
     std::unique_ptr<SDL_Renderer, Deleter<SDL_DestroyRenderer>> renderer_;
     using Texture = std::unique_ptr<SDL_Texture, Deleter<SDL_DestroyTexture>>;
     Texture texture_;
+    std::unique_ptr<Card> card_;
+    Card::Look look_{};
+    std::string card_error_, overlay_shows_;
+    std::unique_ptr<SDL_Surface, Deleter<SDL_DestroySurface>> overlay_;
+    video::Scene still_{};
     int texture_width_ = 0, texture_height_ = 0;
     bool fill_ = false, filled_ = false;            // wanted; as the renderer is set
     int logical_width_ = 0;                         // of the picture that the renderer is set for

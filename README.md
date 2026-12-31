@@ -199,7 +199,7 @@ If you would like to work on the code:
 | :--- | :--- |
 | `src/recomp` | The game: the translated program, free of anything that belongs to a platform |
 | `src/video`, `src/audio` | The picture and the sound chip |
-| `src/runtime` | Sessions, mods, smooth and wide display, online play |
+| `src/runtime` | Sessions, mods, smooth and wide display, the new sound, online play |
 | `src/platform/sdl3` | Window, sound, controls and network, and the Android app |
 | `mods` | Example mods |
 | `tools` | Tests, comparisons with MAME, mod tools |

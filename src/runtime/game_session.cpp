@@ -156,7 +156,7 @@ bool GameSession::start_cartridge() {
     const auto reset = recomp::clear_lspc_vram_and_reset_sprite_pool_in_work_ram(ram);
     if (!reset.config_run.valid || reset.config_run.trapped) return false;
     std::fill_n(state_.display.lspc.vram.begin(), reset.scb1_word_count, reset.scb1_fill_value);
-    std::vector<recomp::LspcRegisterWrite> writes;
+    recomp::FrameList<recomp::LspcRegisterWrite> writes;
     if (!recomp::emit_scene_sprite_reset(ram, reset.config_run, writes)) return false;
     for (const auto& write : writes) write_display(write.address, write.data, 2U);
     recomp::init_palette_system_in_work_ram(ram);
@@ -457,16 +457,16 @@ bool GameSession::run_vblank(const hal::PadState& input) {
     return !context.result.leaves_cartridge;
 }
 
-void GameSession::run_period(const hal::PadState& input, hal::FrameBuffer& frame) {
+void GameSession::run_period(const hal::PadState& input, hal::FrameBuffer& frame, const hal::PadState* at_vblank) {
     if (stopped()) {
         sound_.skip_period();
         return;
     }
-    play_period(input, frame);
+    play_period(input, frame, at_vblank);
     sound_.run_period();
 }
 
-void GameSession::play_period(const hal::PadState& raw, hal::FrameBuffer& frame) {
+void GameSession::play_period(const hal::PadState& raw, hal::FrameBuffer& frame, const hal::PadState* at_vblank) {
     if (system_.active) {
         run_system_period(raw);
         draw_period(frame);
@@ -550,7 +550,7 @@ void GameSession::play_period(const hal::PadState& raw, hal::FrameBuffer& frame)
     if (!stopped() && !system_.active) {
         if (original) load_.before_vblank(ram);
         const auto shown = [&ram] { return (ram.bytes[kFrameReadyFlag] & 0x80U) != 0U; };
-        const bool running = run_vblank(input);
+        const bool running = run_vblank(at_vblank != nullptr ? *at_vblank : input);
         const bool was_late = original && load_.late();     // the frame was shown a period ago
         if (original) load_.after_vblank(ram);
         if (list_wait_) {

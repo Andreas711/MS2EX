@@ -6,6 +6,7 @@
 #include "mslug2/runtime/smooth_display.h"
 #include "mslug2/runtime/smooth_screen.h"
 #include "mslug2/video/moving_picture.h"
+#include "paint_scene.h"
 
 #include <algorithm>
 #include <array>
@@ -553,6 +554,51 @@ void test_late_pictures() {
 }
 
 // Letters keep their dark edge, and a menu keeps its shape in the middle of any picture.
+// The list of its parts gives the same picture: all sizes, moved sprites, sprites of another picture, narrow and wide.
+void test_scene_list() {
+    NoiseTiles tiles(5U);
+    std::mt19937 random(11U);
+    const auto picture = std::make_unique<Picture>(), other = std::make_unique<Picture>();
+    video::Scene scene;
+    std::size_t moved = 0U;
+    for (unsigned seed = 0U; seed < 48U; ++seed) {
+        const bool wide = seed % 2U != 0U;
+        for (auto* const one : {picture.get(), other.get()}) {
+            one->set_wide(wide);
+            take_apart(random_scene(seed * 2U + (one == other.get() ? 1U : 0U)), tiles, *one);
+            one->sort();
+        }
+        Picture::Actors actors;
+        for (auto& actor : actors) actor = random() % 2U != 0U;
+        picture->set_actors(actors);
+        Picture::Moves moves{};
+        std::vector<Picture::Extra> extra;
+        for (std::size_t place = 0U; place < moves.size(); ++place) {
+            if (seed >= 8U) moves[place] = {static_cast<float>(random() % 2000U) / 50.0F - 20.0F, static_cast<float>(random() % 1000U) / 50.0F - 10.0F};
+            if (seed >= 16U && place < static_cast<std::size_t>(Picture::kPlaces) && random() % 20U == 0U)
+                extra.push_back({other.get(), static_cast<std::uint16_t>(place), static_cast<std::uint16_t>(place), {static_cast<float>(random() % 100U) / 7.0F, -3.3F}});
+        }
+        const int scale = 1 + static_cast<int>(seed / 2U % 8U);
+        const auto view = wide ? picture->best_view(moves, (330 + static_cast<int>(random() % 110U)) * scale + static_cast<int>(random() % static_cast<unsigned>(scale)), scale) : Picture::original(scale);
+        std::vector<std::uint32_t> drawn(static_cast<std::size_t>(view.width * kHeight * scale));
+        picture->draw(moves, extra, view, scale, 0, kHeight * scale, drawn);
+        picture->read_scene(moves, extra, view, scale, scene);
+        const auto painted = paint_scene(scene);
+        CHECK(scene.width == view.width && scene.scale == scale);
+        CHECK(painted == drawn);
+        for (const auto& strip : scene.strips) moved += strip.kind == video::Scene::actor ? 1U : 0U;
+        // A menu, which has its own place.
+        const auto layer = std::make_unique<hal::FrameBuffer>();
+        runtime::clear_layer(*layer);
+        runtime::draw_box(*layer, 0, 10, 70, 30, 0x123456U);
+        runtime::draw_box(*layer, 250, 190, 70, 34, 0x000000U);
+        runtime::draw_layer(*layer, view.wide ? (view.width - kWidth * scale) / 2 : -view.left, view.width, scale, 0, kHeight * scale, drawn);
+        runtime::put_layer(*layer, scene);
+        CHECK(paint_scene(scene) == drawn);
+    }
+    CHECK(moved > 1'000U);
+}
+
 void test_menu_layer() {
     struct Letters final : hal::TileSource {
         std::array<std::uint8_t, 32> tile{};
@@ -644,6 +690,7 @@ int main() {
     test_old_columns();
     test_shape();
     test_menu_layer();
+    test_scene_list();
     test_scale();
     test_steady_time();
     test_rhythm(240.0, 0.0, 240.0);

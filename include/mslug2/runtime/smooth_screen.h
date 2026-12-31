@@ -20,6 +20,17 @@ int smooth_scale(int on_screen);
 // The same for a picture that fills its window, which hardly ever is a whole multiple: enough for sharp pixels.
 int filling_scale(int on_screen);
 
+// And for a graphics card that puts the picture together itself: every pixel of the screen that it can have.
+int scene_scale(int on_screen, bool fills);
+
+// Takes a picture as a list of its parts (video/scene.h) instead of finished pixels.
+class SceneOutput {
+public:
+    virtual ~SceneOutput() = default;
+    // As hal::VideoOutput::present_enlarged.
+    virtual bool present_scene(const video::Scene& scene, std::string_view message) = 0;
+};
+
 // When a picture is to be seen: what the clock says at regular calls, without its small irregularities.
 class SteadyTime {
 public:
@@ -41,6 +52,9 @@ public:
     SmoothScreen(const SmoothScreen&) = delete;
     SmoothScreen& operator=(const SmoothScreen&) = delete;
 
+    // From now on the pictures go there; nullptr: to the video output.
+    void use_scenes(SceneOutput* output) { scenes_ = output; }
+
     // Shows the display period that lasts until `end_ns`. False when the output is gone.
     bool show(SmoothDisplay& display, std::uint64_t end_ns, std::string_view message);
     // One picture at a given moment of the period, without waiting. For automated runs.
@@ -59,6 +73,8 @@ private:
     SteadyTime time_{};
     std::uint64_t next_ns_ = 0U, last_end_ns_ = 0U, pictures_ = 0U;
     std::vector<std::uint32_t> pixels_{};
+    SceneOutput* scenes_ = nullptr;
+    video::Scene scene_{};
 };
 
 }  // namespace mslug2::runtime

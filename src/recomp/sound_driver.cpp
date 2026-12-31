@@ -400,6 +400,19 @@ u8 SoundDriver::output_volume(unsigned track, u8 volume) const noexcept {
 
 u8 SoundDriver::song_volume() const noexcept { return r8(kMasterVolume + 1U); }
 
+u16 SoundDriver::voices_of_songs() const noexcept {
+    unsigned songs = 0U, bit = 1U;
+    const auto look = [&](unsigned voices, unsigned size, unsigned count) {
+        for (unsigned i = 0U; i < count; ++i, bit <<= 1U)
+            if ((r8(voices + i * size + kVoiceFlags) & kSong) != 0U) songs |= bit;
+    };
+    look(kFmVoices, kFmSize, 4U);
+    look(kSampleVoices, kSampleSize, 6U);
+    look(kStream, 0U, 1U);
+    look(kSquareVoices, kSquareSize, 3U);
+    return static_cast<u16>(songs);
+}
+
 // 0x2721..0x275B and its copies: count the voice's time. Returns true when its key is released.
 bool SoundDriver::voice_timer(unsigned voice, unsigned track) noexcept {
     const u8 flags = r8(track + kFlags);

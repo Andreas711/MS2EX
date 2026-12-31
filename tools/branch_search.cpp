@@ -10,6 +10,7 @@
 // The search needs the build with MSLUG_SEARCH: the compiler counts every edge and reports every comparison, and work RAM
 // remembers which bytes were read (CMakeLists.txt makes that version of cartridge.h). It knows nothing about the game: it changes
 // the bytes that the routine read, first so that a comparison it saw comes out the other way, then bit by bit, then at random.
+#include "../src/recomp/campaign_actor.h"
 #include "../src/recomp/terrain.h"
 #include "mslug2/recomp/stage_data.h"
 
@@ -179,6 +180,44 @@ bool run_shared(CartridgeRam& ram, const Case& c, NativeActorDispatchResult& res
         result.ok = c.pc == 0x05D974U ? tick_player_hud_state_in_work_ram(ram, p1) : c.pc == 0x077BA8U ? tick_combat_system_frame_in_work_ram(ram).valid : count_actor_categories_in_work_ram(ram, c.a6).has_value();
         result.resume_actor_a6 = c.a6;
         return true;
+    }
+    {
+        CampaignActor actor{ram, p1, p2, c.a6, {}, result};
+        const auto low = [&](int n) { return static_cast<std::uint16_t>(c.d[n]); };
+        result.known = true;
+        result.resume_actor_a6 = c.a6;
+        switch (c.pc) {
+        case 0x0022D4U: actor.f_0022D4(c.a0); break;
+        case 0x010DECU: {
+            const auto path = actor.lng(0x98U);
+            actor.f_010DEC();
+            constexpr std::array<std::uint32_t, 10> kSize{2U, 4U, 6U, 4U, 0U, 8U, 6U, 4U, 6U, 4U};
+            for (std::uint32_t at = path, steps = 0U; at != actor.lng(0x98U) && steps < 100U; ++steps) {
+                const auto command = actor.r8(at);
+                if (command >= 8U) {                    // a call or a sound on the way: those do not count theirs
+                    ram.cycles = 0U;
+                    break;
+                }
+                at = command == 4U ? actor.r32(at + 2U) : at + kSize[command];
+            }
+            break;
+        }
+        case 0x0A12BAU: actor.f_0A12BA(low(0)); break;
+        case 0x0030B2U: actor.offscreen(c.a0); break;
+        case 0x003170U: actor.offscreen(c.a0, false); break;
+        case 0x0032A8U: actor.f_0032A8(static_cast<std::uint8_t>(c.d[0])); break;
+        case 0x003400U: actor.f_003400(); break;
+        case 0x003462U: actor.f_003462(0U, 0U, c.a0); break;
+        case 0x078678U: actor.f_078678(low(0), low(1)); break;
+        case 0x08C6B6U: actor.f_08C6B6(); break;
+        case 0x08C848U: actor.f_08C848(low(0), low(2), low(3)); break;
+        case 0x08FC02U: actor.f_08FC02(0U); break;
+        case 0x092882U: actor.f_092882(c.a0); break;
+        case 0x09F1BCU: actor.f_09F1BC(low(0)); break;
+        default: result.known = false;
+        }
+        result.ok = result.known && actor.ok;
+        if (result.known) return true;
     }
     if (c.pc == 0x096F36U) {
         StageLayerRamContext context{ram, p1, p2, [&](std::uint32_t address, std::uint16_t data) { result.lspc_writes.push_back({address, data}); }};

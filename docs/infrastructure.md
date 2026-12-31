@@ -50,8 +50,8 @@ makes the five recordings at the same time (some minutes, 850 MB) and deletes th
 ### Checking whole missions
 
 `python tools/check_full_play.py` compares long play: all six missions, each from power-on into the next one, or to the
-ending and back to the title, the attract loop without a touch, and a coin in seven different frames of the title (`--coins`: only
-the last two). MAME plays a script of buttons once, silently. Native play then gets the same buttons and is
+ending and back to the title, the attract loop without a touch, a coin in seven different frames of the title, and a coin and
+a Start during play in a wait that begins just after its VBlank (`--coins`: only the last three). MAME plays a script of buttons once, silently. Native play then gets the same buttons and is
 **never set back**. Work RAM and VRAM must agree at every wait of the frame root. Everything takes about nine minutes with
 `--jobs 5`; recordings are deleted when everything matches (up to 250 MB each under `build/full_play/` until then).
 
@@ -67,7 +67,7 @@ Buttons belong to logic frames, not to display periods, so both sides see the sa
 `tools/play_scripts.cpp`, a machine player that follows the camera's script. It writes work RAM to get everywhere: health,
 position, lives, and the mission to begin with. All those writes are in the script and reach the original in the same frame.
 How long each frame takes is copied from the recording, because the boss tune's delay (P1 `0x00170E`) counts display periods.
-The output says separately how often the pacing model alone would have been right.
+The output says separately how often the pacing model alone would have been right, for the frames that stay the same with it, and how much longer or shorter the game would be.
 
 A `DIFF` line in `build/full_play/NAME/follow.log` names the place `<entry>.<frame>` and the bytes as recorded/after the frame/before the next.
 `display_probe follow ... <entry>.<frame>=FILE` saves native work RAM there.
@@ -109,7 +109,7 @@ says how many of the graph's branch outcomes were taken in a run that was equal 
 - Whole games count too: `python tools/check_full_play.py --edges` records their branches under `build/branches/plays/`, for games that were exact.
 
 A case that a search made up may be impossible in play. The report therefore separates `DIFF` (both ran, results differ), `native declines` (native play
-stops with the address) and `only the original fails` (an address error or an endless loop in the original). Look at each `DIFF` before
+stops with the address) `the original loses its ROM bank` (a full sprite list) and `only the original fails` (an address error or an endless loop in the original). Look at each `DIFF` before
 calling it a fault; known ones are in [reconstruction.md](reconstruction.md), "Checked as a graph".
 
 ### Checking the system ROM's part
@@ -167,9 +167,12 @@ do what they promise. None of the checks needs MAME, a window or a sound device.
 | `python tools/check_four_players.py` | the mod for four players: bots through all areas of all missions, joining, leaving and Game Over, smooth and wide display, copies of a session, a recording of the real program | 1 min |
 | `build/Release/smooth_tests.exe` | the picture whose parts move, its wide sides, the view, pacing, copies of a session | 1 s |
 | `build/Release/archive_tests.exe` | the reader for `mslug2.zip`: every cut and every flipped bit of a small archive. With `ROM/mslug2.zip ROM/extracted` also: both give the same game | 1 s |
-| `build/Release/window_tests.exe` | the SDL3 window in several shapes, read back (SDL's dummy driver, nothing on the screen); not in a headless build | 3 s |
+| `build/Release/window_tests.exe` | the SDL3 window in several shapes, read back (SDL's dummy driver, for the new renderer hidden windows: nothing on the screen); not in a headless build | 15 s |
 | `python tools/check_smooth_display.py` | all missions with and without the smooth display: RAM, sound and unmoved picture equal in every period; gaps | 1 min |
 | `python tools/check_smooth_display.py --wide` | the same with the wide picture: its middle is the original's; where the scenery ends, where the view jumps | 2 min |
+| `python tools/check_engine.py` | the [new renderer and the new sound](new-engine.md) in all missions: the graphics card's pictures pixel for pixel, the voices added up; RAM, picture and sound of the game unchanged. Without a graphics card it skips the pictures | 90 s |
+| `build/Release/heap_probe.exe ROM/extracted [MISSION] [PERIODS] [SEED] [game \| smooth \| wide]` | whether the frame path asks for memory: random play of one mission (0: all), then the same again, which has to do without the heap. `smooth` and `wide` draw two pictures per period with that display as well | 3 s for all, with 3,000 periods |
+| `python tools/build_shaders.py --check` | whether `card_shaders.inc` belongs to `card.shader` | 1 s |
 | `build/Release/online_tests.exe` | a made-up game over bad networks: loss, damage, forgery, leaving, refusing | 1 s |
 | `python tools/check_online_game.py` | all missions by two machines over simulated networks against one machine; two real programs on 127.0.0.1 | 1 min |
 
@@ -190,8 +193,8 @@ original does (`starts_late`). `display_probe` and `sound_probe` keep the fixed 
 command. Much of the translated code counts its own cycles (`CartridgeRam::cycles`); a table holds the rest of each state. After a change to
 `original_pacing.cpp` or to code that counts, run `python tools/measure_frame_cost.py check`. When **more** code counts, run `count`, `table` and `check`
 in this order: `count` plays the long recordings natively and notes how much of each actor's cost is counted now. `fit` prints the constants of the
-interrupt and the staging. The games in `KEPT_OUT` are not used for the table, only to judge it. `check_branches.py --platforms 1 --shared 1` compares the cycles that
-the shared routines count with the original's, one call at a time. Its
+interrupt and the staging. The games in `KEPT_OUT` are not used for the table, only to judge it. `check_branches.py --platforms 1 --shared 1` (or `--shared 1` alone, without the moving platforms) compares the cycles that
+the shared routines count with the original's, one call at a time. A routine that begins to count belongs into `SHARED` there and into `run_shared` in `branch_search.cpp`. Its
 recordings are under `build/frame_cost` (safe to delete, one to two minutes of silent MAME each to make again).
 
 ### Finding and proving missing states

@@ -113,6 +113,7 @@ struct DemoActor {
         const auto check = moving_away ? check_actor_offscreen_moving_away_in_work_ram(r, a, cull)
                                        : check_actor_offscreen_static_in_work_ram(r, a, cull);
         ok &= check.valid;
+        r.cycles += offscreen_check_cycles(r, a, cull, moving_away);
         return check.offscreen_carry;
     }
     void terrain_slot(std::uint32_t descriptor) {   // 0x0989E2

@@ -1037,6 +1037,8 @@ RebasedMotion rebase_motion(RebasedMotion motion, std::optional<MotionReference>
 
 // P1 0x002EDA..0x002F45. All position arithmetic wraps at 32 bits.
 void refresh_motion(MotionNode& node, std::optional<ParentMotion> parent, std::uint8_t frame_stamp) noexcept;
+// The 68000's cycles in 0x002EDA, through the RTS, for the node as it was before.
+std::uint32_t motion_refresh_cycles(const MotionNode& node, bool has_parent, std::uint8_t frame_stamp) noexcept;
 
 // Apply P1 0x002EDA..0x002F45 to an even 0x26-byte work-RAM motion node.
 // The node must not overlap the global frame-stamp byte; invalid spans do not mutate RAM.

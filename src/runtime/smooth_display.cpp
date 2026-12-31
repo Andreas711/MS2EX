@@ -175,6 +175,7 @@ void SmoothDisplay::run_period(const hal::PadState& input, hal::FrameBuffer& fra
         fresh_ = true;
         return;
     }
+    mark_actors(now, *log_);
     if (!options_.glide) {
         fresh_ = false;
         return;
@@ -213,6 +214,7 @@ void SmoothDisplay::run_period(const hal::PadState& input, hal::FrameBuffer& fra
     ahead_.observe_picture(&next, true);
     ahead_.run_period(input, *unused_);
     if (ahead_.stopped()) return;
+    mark_actors(next, next.log);
     menus_[1].take(ahead_);
     compare(now, next, steps_, onward_, unused_strips_, coming_);
     for (std::size_t place = 0U; place < kPlaces; ++place) {
@@ -228,6 +230,12 @@ void SmoothDisplay::run_period(const hal::PadState& input, hal::FrameBuffer& fra
     }
     for (std::size_t place = 0U; place < kPlaces; ++place)
         if (steps_[place].from < 0 && next.picture.places()[place].rows != 0U) ++(place < next.used() && next.sprite(place).actor != 0U ? statistics_.appeared : statistics_.jumped);
+}
+
+void SmoothDisplay::mark_actors(Recorded& recorded, const recomp::SpriteLog& log) {
+    video::MovingPicture::Actors actors;
+    for (std::size_t place = 0U; place < kPlaces; ++place) actors[place] = place >= kChipPlaces || log.places[place].actor != 0U;
+    recorded.picture.set_actors(actors);
 }
 
 void SmoothDisplay::compare(const Recorded& before, const Recorded& after, Steps& steps, Steps& onward,
@@ -401,9 +409,13 @@ void SmoothDisplay::Menu::take(const GameSession& session) {
     session.draw_menu(*layer);
 }
 
-void SmoothDisplay::draw_menu(bool next, View view, int scale, int first, int last, std::span<std::uint32_t> out) const {
+const hal::FrameBuffer* SmoothDisplay::menu_layer(bool next) const {
     const auto& own = menus_[next ? 1U : 0U];
-    const auto* const layer = shown_menu_ != nullptr ? shown_menu_ : own.open ? own.layer.get() : nullptr;
+    return shown_menu_ != nullptr ? shown_menu_ : own.open ? own.layer.get() : nullptr;
+}
+
+void SmoothDisplay::draw_menu(bool next, View view, int scale, int first, int last, std::span<std::uint32_t> out) const {
+    const auto* const layer = menu_layer(next);
     if (layer != nullptr) draw_layer(*layer, view.wide ? (view.width - video::kScreenWidth * scale) / 2 : -view.left, view.width, scale, first, last, out);
 }
 
@@ -415,6 +427,21 @@ void SmoothDisplay::exact_picture(hal::FrameBuffer& frame) const {
 void SmoothDisplay::draw(int first, int last, std::span<std::uint32_t> out) const {
     recorded_[now_].picture.draw(moves_, extra_, view_, scale_, first, last, out);
     draw_menu(false, view_, scale_, first, last, out);
+}
+
+// It has the same place as the text.
+void SmoothDisplay::add_menu(video::Scene& out) const {
+    if (const auto* const layer = menu_layer(false); layer != nullptr) put_layer(*layer, out);
+}
+
+void SmoothDisplay::read_scene(video::Scene& out) const {
+    recorded_[now_].picture.read_scene(moves_, extra_, view_, scale_, out);
+    add_menu(out);
+}
+
+void SmoothDisplay::read_unmoved_scene(View view, int scale, video::Scene& out) const {
+    recorded_[now_].picture.read_scene(video::MovingPicture::Moves{}, {}, view, scale, out);
+    add_menu(out);
 }
 
 }  // namespace mslug2::runtime

@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <random>
 #include <vector>
 
@@ -42,6 +43,7 @@ public:
 
     double now_ms = 0.0;
     bool cut = false;               // nothing arrives any more
+    std::optional<std::uint8_t> joiner_version;     // makes the second machine one of another version: the fifth byte of its packets
     std::uint64_t sent = 0U, bytes = 0U;
 
 private:
@@ -54,6 +56,7 @@ private:
         for (int copies = chance() < conditions_.twice ? 2 : 1; copies != 0; --copies)
             if (chance() >= conditions_.loss) {
                 on_the_way_[to].push_back({now_ms + conditions_.delay_ms + chance() * conditions_.jitter_ms, {packet.begin(), packet.end()}});
+                if (to == 0U && joiner_version) on_the_way_[to].back().data[4] = *joiner_version;
                 if (conditions_.damage == 0.0 || chance() >= conditions_.damage) continue;
                 auto& data = on_the_way_[to].back().data;
                 constexpr std::size_t kHeader = 14U;

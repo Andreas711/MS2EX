@@ -174,7 +174,9 @@ def words(*limits):
 
 # Routines that many states share and that count their cycles, each with the registers it takes; "part": A0 is another object, "track":
 # the player's second animation, "box": an attack box of the ROM, "layer": one of the four background layers,
-# "palette": one that an actor has, or any other, "node": the actor's position, "display": what goes to the video chip.
+# "palette": one that an actor has, or any other, "node": the actor's position, "display": what goes to the video chip, "player": A0 is one
+# of the two players, "path": the actor follows a path script, "reach": the actor is near them and A0 is a box around an actor, as
+# 0x0030B2, 0x003170 and 0x003462 take.
 SHARED = {
     0x099D0E: words(), 0x099D50: words(), 0x099D6A: words(), 0x099D74: words(), 0x099EE2: words(), 0x099EEC: words(),
     0x09A01C: words(), 0x09A062: words(), 0x09A06A: words(64), 0x09A11C: words(40), 0x09A18E: words(40, 40, 60, 60),
@@ -184,11 +186,14 @@ SHARED = {
     0x077BA8: words(), 0x0906A4: words(), 0x05D974: words(),
     0x07EC2C: "display", 0x07F9C4: "display", 0x0845AE: "display", 0x09AC50: "display",
     0x0022E4: lambda rng: [rng.choice((0, 0x2C, 0x70))], 0x00234E: words(), 0x0023BA: words(), 0x002EDA: "node",
+    0x0022D4: "player", 0x092882: "player", 0x0030B2: "reach", 0x003170: "reach", 0x003462: "reach", 0x003400: "reach", 0x08C6B6: "reach",
+    0x08FC02: "reach", 0x0032A8: words(1), 0x078678: words(0x240, 0x240), 0x09F1BC: words(1), 0x08C848: words(0x60, 0, 0x140, 0x200),
+    0x010DEC: "path", 0x0A12BA: lambda rng: [rng.randrange(26)],
     0x09A446: "part", 0x09A45A: "part", 0x09A474: "part", 0x09A488: "part",
 }
 
-# The time starts with the first fetch in the routine. These read memory, 8 cycles, before that.
-READS_FIRST = {0x002A52: 8}
+# The time starts with the first fetch in the routine. These read memory, 8 cycles, or compute an address, 2, before that.
+READS_FIRST = {0x002A52: 8, 0x003400: 2}
 
 
 def attack_boxes():
@@ -202,6 +207,56 @@ def attack_boxes():
             boxes.add(int(box[1], 16))
         before = text
     return sorted(boxes)
+
+
+def actor_boxes():
+    """Where the ROM's code loads A0 right before 0x0030B2, 0x003170 or 0x003462"""
+    rom, graph = rom_graph.whole()
+    boxes, before = set(), ""
+    for address in sorted(graph.code):
+        text = rom.at(address)[1]
+        box = re.match(r"lea +(?:\$([0-9a-f]+)\.l|\(-?\$[0-9a-f]+,PC\) ; \(\$([0-9a-f]+)\)), A0", before)
+        if box and re.match(r"jsr +\$(30b2|3170|3462)\.l", text):
+            boxes.add(int(box[1] or box[2], 16))
+        before = text
+    return sorted(boxes)
+
+
+def path_scripts():
+    """The commands of the ROM's path scripts (0x010DEC): address -> what the command is"""
+    p1 = P1.read_bytes()
+    size, commands = {0: 2, 1: 4, 2: 6, 3: 4, 5: 8, 6: 6, 7: 4, 8: 6, 9: 4}, {}
+    starts = [struct.unpack_from(">I", p1, at + 2)[0] for at in range(0, len(p1) - 8, 2) if p1[at:at + 2] == b"\x2D\x7C" and p1[at + 6:at + 8] == b"\0\x98"]
+    starts += struct.unpack_from(">6I", p1, 0x0AE518)
+    for at in starts:                       # move.l #script, ($98,A6), and the table of 0x0ACA6C
+        while 0x400 <= at < len(p1) - 8 and at not in commands and p1[at] <= 10:
+            commands[at] = p1[at]
+            if p1[at] == 10:
+                break
+            at = struct.unpack_from(">I", p1, at + 2)[0] if p1[at] == 4 else at + size[p1[at]]
+    return commands
+
+
+def on_a_path(fields, rng, commands):
+    """The actor somewhere on one of the paths, mostly on a line or a bend, at any speed up to 16 pixels"""
+    actor = int(fields[2], 16) & 0xFFFF
+    at = rng.choice([at for at, command in commands.items() if command in (1, 2, 3) or rng.random() < 0.3])
+    speed, gone = rng.choice((0, 0x80, 0x400, 0x500, rng.randrange(0x1000))), rng.choice((0, 0, rng.randrange(0x100000), rng.randrange(1 << 24)))
+    values = {0x98: struct.pack(">I", at), 0x9C: struct.pack(">I", gone << 8), 0xA0: struct.pack(">H", speed), 0xA2: struct.pack(">H", rng.randrange(256) << 8)}
+    return [f"{actor + start + i:x}={byte:x}" for start, data in values.items() for i, byte in enumerate(data)]
+
+
+def near_the_players(fields, rng):
+    """The actor moved to a player or to an edge of the screen, with its own values for the routines that aim (0x08C6B6)"""
+    ram, actor = image_of(" ".join(fields)), int(fields[2], 16) & 0xFFFF
+    x, y = struct.unpack_from(">HxxH", ram, rng.choice((0x1494, 0x153C)) + 0x3C) if rng.random() < 0.6 else (rng.choice((0, 0x140)), rng.randrange(0x100, 0x200))
+    x, y = x + rng.randrange(-90, 90), y + rng.randrange(-60, 60)
+    changes = {0x3C: x >> 8, 0x3D: x, 0x40: y >> 8, 0x41: y, 0x13: ram[actor + 0x13] & 0xFC | rng.randrange(4)}
+    for at, value in ((0x44, x + rng.randrange(-3, 4)), (0x48, y + rng.randrange(-3, 4)), (0x82, rng.randrange(0x140)), (0x86, rng.randrange(-4, 4)),
+                      (0x8C, rng.randrange(0x140)), (0x8E, rng.randrange(0x100, 0x200)), (0x90, rng.choice((0, rng.randrange(0x80))))):
+        changes[at], changes[at + 1] = value >> 8, value
+    changes[0x7E] = rng.choice((0, 1, 0xFF))
+    return [f"{actor + at:x}={value & 0xFF:x}" for at, value in changes.items()]
 
 
 def beside_a_target(fields, rng):
@@ -260,7 +315,7 @@ def something_to_show(routine, fields, rng):
 
 def shared_cases(cases, seed):
     """The same images, for the shared routines by themselves"""
-    rng, made, vehicles, boxes = random.Random(seed), [], [], attack_boxes()
+    rng, made, vehicles, boxes, around, paths = random.Random(seed), [], [], attack_boxes(), actor_boxes(), path_scripts()
     for fields in map(str.split, cases):        # the record with the wheels: +0x88 of the player's vehicles, +0x78 of the enemy tank
         at = 0x88 if 0x087000 <= int(fields[1], 16) < 0x089000 else 0x78 if 0x033000 <= int(fields[1], 16) < 0x035000 else None
         if at:
@@ -272,6 +327,12 @@ def shared_cases(cases, seed):
         fields, takes = case.split(), SHARED[routine]
         if takes == "box":
             part, registers, fields = rng.choice(boxes), [], fields + (beside_a_target(fields, rng) if rng.random() < 0.8 else [])
+        elif takes == "player":
+            part, registers = rng.choice((0x101494, 0x10153C)), []
+        elif takes == "reach":
+            part, registers, fields = rng.choice(around), [], fields + near_the_players(fields, rng)
+        elif takes == "path":
+            part, registers, fields = 0x1015E4, [], fields + on_a_path(fields, rng, paths)
         elif takes == "node":
             part, registers = int(fields[2], 16) + 0x28, []
         elif takes == "palette":
@@ -518,6 +579,11 @@ def compare(case, reference, native):
             unread = queued_garbage(ram)
             before = image_of(case)
             wrong = [at for at in wrong if at not in unread]
+            # A full display list: 0x07A8E4 and 0x07A8F6 return without the second bank of P2, whose number is in 0x100014, so the
+            # original reads its scripts, and would run its random numbers, from the first one. No game goes on from there.
+            # An image from after such a frame still has that number: native code follows it, MAME begins every case with the second bank.
+            if wrong and (0x14 in changed and ram[0x15] & 7 != 1 or before[0x15] & 7 != 1):
+                return "the original loses its ROM bank", f"0x100014: {ram[0x14]:02x}{ram[0x15]:02x}"
             if wrong:
                 actor = int(case.split()[2], 16) & 0xFFFF
                 return "DIFF", " ".join((f"+{at - actor:02x}" if actor <= at < actor + 0xA8 else f"{0x100000 + at:06x}")

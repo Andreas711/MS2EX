@@ -200,6 +200,8 @@ int stage_scheduler() {
                 r16(0x00105BEAU + 20U * 4U) != 0x8312U || r16(0x00105BEAU + 21U * 4U) != 0U) {
                 return stage_failure(__FILE__, __LINE__);
             }
+            // Its cycles beyond an RTS: 1,744 when it arms the timer, and two for each place of the rotations by 1 and by 0x8002.
+            if (rs.cycles != 1744U + 2U * (1U + 2U)) return stage_failure(__FILE__, __LINE__);
             // Budget 0 disarms (signed > 0 test); the 0x100001 flag selects base 0x238 instead.
             writes.clear();
             w16(0x0010D5D6U, 0x01C6U);
@@ -208,6 +210,8 @@ int stage_scheduler() {
                 writes != std::vector<Write>{{0x003C0006U, 0x12A0U}} || (rs.bytes[0x0013U] & 0x10U) != 0U) {
                 return stage_failure(__FILE__, __LINE__);
             }
+            // 1,636 when it does not, with rotations by 10 and by 0x1B3.
+            if (rs.cycles != 1750U + 1636U + 2U * (10U + 0x33U)) return stage_failure(__FILE__, __LINE__);
             writes.clear();
             rs.bytes[0x0001U] = 0xFFU;
             if (!run_raster_shimmer_vblank_in_work_ram(rs, 0U, sink).timer_armed || r16(0x00105BE8U) != 0x0022U) {
@@ -402,6 +406,9 @@ int stage_scheduler() {
             if (!out1 || *out1 || !out2 || *out2 || !hw.empty()) return stage_failure(__FILE__, __LINE__);
             const auto trimmed = draw_stage_layer_rect_in_work_ram(ctx, L, 0xFFFU, 0U, 3U, 1U, 0U, 0U);
             if (!trimmed || !*trimmed || hw.size() != 12U || hw[1] != Write{0x003C0000U, 0x04BCU}) return stage_failure(__FILE__, __LINE__);
+            // The 68000's cycles: the rectangle 0x0A2920 of Mission 1's boss, 3,672 in MAME, and one that is clipped away at once.
+            if (stage_layer_rect_cycles(0x20U, 0x10U, 0x88U, 0x00224200U, 0U, 1U, 8U, 5U, 4U) != 3672U ||
+                stage_layer_rect_cycles(0x20U, 0x10U, 0x88U, 0x00224200U, 0U, 0x20U, 8U, 5U, 4U) != 114U) return stage_failure(__FILE__, __LINE__);
             // An explicit descriptor (0x053606 passes 0x0531F6) draws from it whatever the layer's +0x2C holds.
             {
                 std::vector<Write> via_layer;

@@ -13,8 +13,8 @@ The saved-state paths below describe historical comparisons and offline verifica
 **2026-12-19 merge:** the M3 display path (the LSPC model and pixel-exact reference renderer in
 `mslug2_video`, `GameSession` in `mslug2_runtime`, the HAL and the SDL3 front end `MSlug2`) is
 merged with the M1 handler work; see "M3 delivered" under Status. `MSlug2` plays native frames
-from cartridge power-on with live input. The frame runner still needs its runtime allocations
-and work-RAM copies removed before it meets the portable runtime constraints.
+from cartridge power-on with live input. The frame runner has asked nothing of the heap since
+2026-12-31; its work-RAM copies still have to go before it meets the portable runtime constraints.
 
 **2026-12-19 playthrough integration:** the laser and heavy-machine-gun fire entries now route their
 enemy-in-reach branches into the existing knife state, preventing a live-player stop. The Continue name-tag
@@ -81,7 +81,9 @@ built. This plan makes the whole-frame runner the backbone. From M1 onward, prog
   - The frame runner now dispatches actors in place, without its previous 64 KiB copy per actor. Other
     translated handlers still take their own snapshots and must be converted; verification snapshots
     belong in the test harness.
-  - Per-dispatch `std::vector` / `std::function` use is replaced by fixed buffers.
+  - The lists that translated code builds on its way (`FrameList`, `recomp/frame_list.h`) take their memory from a store that keeps it. A game that plays its first minutes a second time
+    asks nothing of the heap (`heap_probe`), with the smooth and the wide display neither. The store holds about 700 KB, in Mission 6 950 KB, mostly for one list: the 80 KB that `emit_scene_sprite_reset` writes when a scene begins.
+    On an RP2350 that list has to go to the display directly.
   - Target: no heap allocation and no copies of work RAM in the frame loop.
 - **Display list.** Per frame, the core emits exactly what the game wrote for display: sprite control
   blocks, fix-layer cells, palette RAM, scroll and raster events. Each sprite is tagged with the actor that
@@ -277,9 +279,9 @@ just computed, in cycles of its 12 MHz clock (264 lines x 768 = 202,752 per peri
 | Part | Cycles | Source |
 | :--- | :--- | :--- |
 | Palette update, sorting and output of the sprites, VBlank interrupt | counted along the path taken | instruction timing |
-| What the actors share: movement through the terrain, animation, sprite lists, hit tests, map drawing, palettes, objects, the player's HUD | counted along the path taken (`CartridgeRam::cycles`) | instruction timing; compared call by call with MAME (`check_branches.py --shared`) |
+| What the actors share: movement through the terrain, animation, sprite lists, hit tests, map drawing, path scripts, palettes, objects, the player's HUD, where the players are, the screen's edges; the sunbathing rebels | counted along the path taken (`CartridgeRam::cycles`) | instruction timing; compared call by call with MAME (`check_branches.py --shared`) |
 | The rest of an actor's frame | table by state: staying in it, leaving it, and for some states each sprite drawn | average measured in MAME |
-| Raster interrupts | 1,130 each for the shimmer callback, 350 otherwise | measured |
+| Raster interrupts | 1,149 each for the shimmer callback, 365 otherwise | measured |
 | Frame root and scheduler; the interrupt's own code | 1,508; 4,480 | measured |
 
 While the modelled work lasts, the frame's two "ready" flags in work RAM (`0x10C247` for the palettes, the staged list's own for
@@ -287,23 +289,42 @@ the sprites) are held back, so the translated interrupt and main loop wait as th
 computes the same with either pacing.
 
 What this is not: a cycle count of everything. The code that belongs to one actor alone costs an average, from recordings with 3,089 actor
-states. A state that no recording entered costs 930 besides what it counts, the mean of such states.
+states. A state that no recording entered costs 730 besides what it counts, the median of the others.
 
-`python tools/measure_frame_cost.py check` compares the length of every frame of 20 long games that native play has followed. Eight of them (`KEPT_OUT`) were not used to make the table:
+`python tools/measure_frame_cost.py check` compares the length of every frame of 24 long games that native play has followed. Eleven of them (`KEPT_OUT`) were not used to make the table (figures of 2026-12-31):
 
 | | Frames | With the original's length |
 | :--- | ---: | ---: |
-| 19 games in ordinary play | 318,671 | 99.17 % (98.6 to 100 % per game) |
-| Seven of those, kept out | 116,754 | 99.20 % (98.9 to 100 % per game) |
-| A game stuck in one place, kept out (`long_m6_hard`) | 21,847 | 93.7 % |
-| All 20 games | 340,518 | 98.82 % |
+| 22 games in ordinary play | 349,254 | 99.30 % (98.7 to 100 % per game) |
+| Nine of those, kept out | 140,037 | 99.30 % (98.7 to 100 % per game) |
+| A game stuck in one place, kept out (`m6_1232`) | 21,896 | 97.1 % |
+| Another one (`long_m6_hard`) | 21,847 | 92.2 % |
+| All 24 games | 392,997 | 98.78 % |
 
-The stuck game is Mission 6 on difficulty 8, where the machine player stands beside two sunbathing rebels (`0x08E03A`) for most of 22,000 frames. That scene needs almost exactly two periods, so the model's error of
-less than 1,000 cycles for each rebel, 0.5 % of a period, gives 1,221 frames a period too many. What `0x08E03A` does not count comes in steps from about 3,600 to 7,650 cycles, depending on which of its tests it reaches; the table
-has one average, 4,857. The difficulty has nothing to do with it. Only counting that code would help; an average fitted to this game would be wrong in the others, so the table was not made again.
+In both stuck games the machine player stands beside two sunbathing rebels of Mission 6 (`0x08E03A`) for most of 22,000 frames, in a scene that needs almost exactly two periods, so an error of 0.5 % of a period shows. That state had one
+average for costs between 3,600 and 7,650 cycles. Now its way through the tests, the spring that pulls it, its choice of a player and what they call are counted, and 820 to 870 cycles are left, for the random numbers and the difficulty. `m6_1232`
+went from 86.7 to 97.1 %. `long_m6_hard` went from 93.7 to 92.2 %: there the rebels' error had hidden another one. `0x076EAE` (three of them in the scene) looks for the ground beneath it. Whether the original also looks at a moving
+platform nearby, for 1,076 cycles, depends on D2 and D3, which the actor before it left behind. Native play does not know them. In the games that were tried, it looked in between a tenth and a third of these cases, so that no fixed answer is right.
 
-Over a whole game of the 19 the model is between 0.25 % short and 0.12 % long, and nearly every other frame is one period off: its work ends close to a VBlank. Before the shared code counted its
+Over a whole game of the 22 the model is between 0.17 % short and 0.08 % long, and nearly every other frame is one period off: its work ends close to a VBlank. Before the shared code counted its
 cycles, one average per state gave 81 to 99 % per game, Mission 3 being the worst, and an earlier figure of 96.2 % came from short scenes only.
+
+**Mission 1** came out short in every game, once by 0.73 %. A few hundred cycles missing in every frame do that where a scene needs almost exactly two periods. The causes, each found by comparing the frames'
+parts with the recordings:
+
+- The boss's train follows a path script (`0x0ACB1E`), up to 16 arc steps in a frame through `0x010DEC`, and one of the boss's parts (`0x0A0428`) draws a piece of the map in every frame through a second native copy of `0x096C62`. Neither counted its cycles:
+  9,150 and 4,900 in a frame.
+- The heat shimmer's part of the VBlank interrupt (`0x0537EC`) takes 1,800 to 2,100 cycles, for which nothing was added. It is counted along its path now.
+- A raster interrupt was charged with 350 cycles. The recordings have 354, and the frame's other work takes 11 more for each one: the sprite output shows it, as its cycles are known exactly. With up to 145 interrupts in a frame that is 2,000 cycles.
+
+The recorded Mission 1 games are between 0.06 % short and 0.08 % long now, and the one that was recorded last and kept out (`m1_1250`) has the original's length to the period.
+
+**A whole game with the model's own lengths** (`check_full_play.py` prints it) can score lower than the frames one by one, for two reasons that are no fault of the model:
+
+- A frame of three periods has its palettes copied in the second one. That leaves the next frame more time. In a scene of about two periods, frames of two and three then take turns, and the model does the same. One slip puts it in the opposite order,
+  and it stays there until the scene changes: `m6_1232` has 93.3 % that way instead of 97.1 %, with 1,248 of 1,463 wrong frames next to one that is wrong the other way. All 22,002 frames equal the original's, and the game takes 0.23 % longer.
+- The boss tune's delay (`0x00170E`) counts periods. If it ends in another logic frame, its slot is free for another object and the order of the random numbers changes. From there the two games differ. The check therefore scores
+  only frames that are still the same: in Mission 3 with seed 1232 the first 8,208 of 16,002, with 98.6 % right and the game 0.04 % shorter.
 
 **Joined-on frames.** If a coin interrupts the attract sequence in the first VBlank after a frame that was done early, the cartridge starts
 again with a sprite list that was never shown: `0x07A802` clears the first list twice and the second one not at all. The frame root then has to wait at
@@ -332,7 +353,7 @@ itself, `table` writes the rest of every state's cost, `fit` prints the constant
    Compare complete work RAM with MAME after every frame, and report the first decline or divergence. This
    replaces per-handler sampling as the main regression, and it lists exactly what blocks play.
 2. **M2: In-place core.** Remove the work-RAM copies and heap use from the frame path, and measure time per
-   frame.
+   frame. The heap is out of the frame path since 2026-12-31 (`heap_probe`); copies remain in some handlers.
 3. **M3: Display list, reference renderer, SDL3 HAL backend.** A window, controls, 60 Hz, no sound.
    **First playable Mission 1** (from the recorded start state).
 4. **M4: Native boot.** Done on 2026-12-25: power-on, hardware test, logo and attract sequence match MAME. High scores and the memory

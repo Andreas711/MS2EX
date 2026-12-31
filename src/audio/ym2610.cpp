@@ -428,7 +428,7 @@ void Ym2610::clock_stream() noexcept {
 // ---- Square waves ---------------------------------------------------------------------------------------------------
 
 // Their counters step every 32 clocks, so a sample holds four and a half steps. Returns the sum over nine half steps.
-std::int32_t Ym2610::clock_squares() noexcept {
+std::int32_t Ym2610::clock_squares(VoiceParts* voices) noexcept {
     std::int32_t sum = 0;
     for (unsigned half = 0; half < 9U; ++half) {
         if (square_phase_ == 0U) {
@@ -447,18 +447,20 @@ std::int32_t Ym2610::clock_squares() noexcept {
             for (unsigned i = 0; i < 3U; ++i) {
                 const bool tone = squares_[i].high || (mixer_ >> i & 1U) != 0U;
                 const bool noise = (noise_ & 1U) != 0U || (mixer_ >> (3U + i) & 1U) != 0U;
-                if (tone && noise) square_level_ += kSquareLevels[squares_[i].level];
+                square_levels_[i] = tone && noise ? kSquareLevels[squares_[i].level] : 0;
+                square_level_ += square_levels_[i];
             }
         }
         square_phase_ ^= 1U;
         sum += square_level_;
+        if (voices != nullptr) for (std::size_t i = 0; i < 3U; ++i) voices->squares[i] += square_levels_[i];
     }
     return sum;
 }
 
 // ---- A sample -------------------------------------------------------------------------------------------------------
 
-SampleParts Ym2610::render_parts() noexcept {
+SampleParts Ym2610::render_parts(VoiceParts* voices) noexcept {
     if (timer_running_ && --timer_left_ == 0U) {
         timer_left_ = static_cast<std::uint16_t>(1024U - timer_period_);
         timer_flag_ = true;
@@ -469,25 +471,39 @@ SampleParts Ym2610::render_parts() noexcept {
         ++envelope_clock_;
     }
     SampleParts out;
-    const auto add = [&](std::int32_t value, std::uint8_t output) {
+    if (voices != nullptr) *voices = {};
+    const auto add = [&](std::size_t voice, std::int32_t value, std::uint8_t output) {
         if ((output & 0x80U) != 0U) out.left += value;
         if ((output & 0x40U) != 0U) out.right += value;
+        if (voices == nullptr) return;
+        voices->values[voice] = value;
+        voices->outputs[voice] = output;
     };
-    for (auto& channel : channels_) {
+    for (std::size_t i = 0; i < channels_.size(); ++i) {
+        auto& channel = channels_[i];
         if (channel.changed) refresh(channel);
         for (auto& op : channel.operators) clock_operator(op, envelope);
-        add(channel_output(channel), channel.output);
+        add(i, channel_output(channel), channel.output);
     }
     for (unsigned i = 0; i < voices_.size(); ++i) {
         if (envelope) clock_sample(i);
-        add(voices_[i].output, voices_[i].level);
+        add(VoiceParts::kSamples + i, voices_[i].output, voices_[i].level);
     }
+    const auto position = stream_.position;
     clock_stream();
     const std::int32_t between = (stream_.previous * (0x10000 - stream_.position) + stream_.value * stream_.position) >> 16;
-    add((between * stream_.level) >> 9, stream_.output);
+    add(VoiceParts::kStream, (between * stream_.level) >> 9, stream_.output);
+    if (voices != nullptr) {
+        voices->third = envelope_divider_;
+        voices->stream_value = stream_.value;
+        voices->stream_position = stream_.position;
+        voices->stream_level = stream_.level;
+        voices->stream_moved = stream_.position < position;
+        voices->stream_plays = stream_.playing;
+    }
     out.left = std::clamp<std::int32_t>(out.left, -32768, 32767);
     out.right = std::clamp<std::int32_t>(out.right, -32768, 32767);
-    out.square = clock_squares();
+    out.square = clock_squares(voices);
     return out;
 }
 

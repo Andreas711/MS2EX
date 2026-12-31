@@ -52,4 +52,13 @@ void draw_layer(const hal::FrameBuffer& layer, int left, int width, int scale, i
     }
 }
 
+void put_layer(const hal::FrameBuffer& layer, video::Scene& scene) {
+    for (int y = 0; y < video::kScreenHeight; ++y) {
+        const auto* const row = layer.pixels.data() + y * video::kScreenWidth;
+        auto* const line = scene.front.data() + static_cast<std::ptrdiff_t>(y) * scene.front_columns;
+        for (int x = std::max(0, -scene.front_first); x < std::min(video::kScreenWidth, scene.front_columns - scene.front_first); ++x)
+            if ((row[x] & kNothing) == 0U) line[scene.front_first + x] = row[x] | 0xFF000000U;
+    }
+}
+
 }  // namespace mslug2::runtime
