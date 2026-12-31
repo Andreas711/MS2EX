@@ -8,7 +8,7 @@ The display mismatch of 2026-12-23 is resolved and its task list outdated. **The
 The old slope-melee and upper-body recordings remain available as regression
 coverage. Neither is assigned as an active bug.
 
-### 2026-12-31: a new renderer and a new sound (branch `engine/renderer-and-sound`, not released)
+### 2026-12-31: a new renderer and a new sound (after 0.3.0, not released)
 
 `--new-renderer`, `--light`, `--tube`, `--new-sound`, `--music`, `--effects`, `--room`, `--soft-samples`, and the same in the menu. Off by default. What they do, how they work and their limits: [new-engine.md](new-engine.md).
 
@@ -26,7 +26,7 @@ coverage. Neither is assigned as an active bug.
   (`run_period`, `at_vblank`, for this tool only). The game's code and play are unchanged. `check_full_play.py --coins` has both cases (`late_coin`, `late_start`).
 - `check_system_return.py` could stop with a Python error on new recordings: when the machine restarts at power-on, the first copy of `reference_system_return.lua` wrote the rest of its lines into the file of the second. Now it writes each line at once.
 
-### 2026-12-31: new games compared, no heap in the frame path, the slowdown beside the rebels (same branch, not released)
+### 2026-12-31: new games compared, no heap in the frame path, the slowdown beside the rebels (after 0.3.0, not released)
 
 - **Accuracy:** twelve random games that were never played before, all missions, `--seed 1231 --players 2` and `--seed 1232`: 204,025 of 204,025 logic frames equal MAME's. With the final code
   again Missions 3 and 6 of seed 1232, Missions 1, 2, 4 and 5 of `--seed 1240 --frames 8000` and Mission 1 of `--seed 1250`: all exact. Then all six missions of `--seed 1251`: 102,013 of 102,013, and with the model's own lengths each mission takes the original's time to within 0.06 %, with 99.0 to 100 % of the frames at the right length.

@@ -14,9 +14,14 @@ On top of that come a few things the arcade machine never had. They are all off 
 - **Smooth movement** at your screen's rate, whatever it is: 60, 120, 144, 165 or 240 Hz.
 - **No slowdown**, at the press of a key.
 - **Two players online**, directly from one computer to the other.
+- **Light and picture tube**, experimental: explosions shine on what is around them, or the game looks as it did on an arcade screen.
+- **Music and effects apart**, experimental: a volume for each of them, and a little echo if you like.
 - **Four players** at one computer, as a mod: two more soldiers with their own lives, weapons and scores.
 - **Mods:** change values, texts, colours, pictures, sounds and rules with a text file.
 - **Mission select:** start with any of the six missions.
+
+*Light, picture tube and the separate volumes are newer than version 0.3.0. They come with the next download; until then,
+[build it yourself](#build-it-yourself) to have them.*
 
 > **You need your own copy of the game.** This repository contains no ROM files, graphics or sounds of Metal Slug 2, only the screenshots
 > on this page, and we cannot help you find them.
@@ -37,6 +42,15 @@ All six missions fill the window:
 | <img src="docs/images/mission-3.png" alt="Mission 3: a boat under the railway bridge fires rockets" width="400"><br>Mission 3 | <img src="docs/images/mission-4.png" alt="Mission 4: an explosion in the market street" width="400"><br>Mission 4 |
 | <img src="docs/images/mission-5.png" alt="Mission 5: helicopter and soldiers in the city" width="400"><br>Mission 5 | <img src="docs/images/mission-6.png" alt="Mission 6: rockets rise from the icy water" width="400"><br>Mission 6 |
 
+The [new renderer](docs/new-engine.md) lets the graphics card draw the picture. By itself it looks the same as before; light and picture tube
+are up to you:
+
+| Without light | With light |
+| :---: | :---: |
+| <img src="docs/images/light-off.png" alt="Mission 2 by night: explosions between ruins, as on the arcade machine" width="400"> | <img src="docs/images/light-on.png" alt="The same moment with light: the explosions glow on the ruins around them" width="400"> |
+| **Picture tube (a detail)** | **Sound (Escape, Options)** |
+| <img src="docs/images/picture-tube.png" alt="Mission 6 enlarged: the lines and dots of an arcade screen over an explosion and a watchtower" width="400"> | <img src="docs/images/menu-sound.png" alt="The options of the sound: volume, new sound, music, effects, room echo, soft samples" width="400"> |
+
 With the [mod for four players](docs/modding.md#four-players), all four soldiers are in the game together:
 
 <img src="docs/images/four-players.png" alt="Mission 1 with four players: Tarma on a truck, Eri, Fio and Marco in the market street, and the scores of all four" width="812">
@@ -45,7 +59,7 @@ The menus lie over the game, which waits behind them:
 
 | Options (**Escape**) | Missions (**F2**) |
 | :---: | :---: |
-| <img src="docs/images/menu-options.png" alt="The options of the picture: smooth movement, wide picture, full screen, window size" width="400"> | <img src="docs/images/menu-missions.png" alt="The mission menu over the title" width="400"> |
+| <img src="docs/images/menu-options.png" alt="The options of the picture: smooth movement, wide picture, new renderer, light, picture tube, full screen, window size" width="400"> | <img src="docs/images/menu-missions.png" alt="The mission menu over the title" width="400"> |
 | **Mods (F4)** | **Online (F8)** |
 | <img src="docs/images/menu-mods.png" alt="The mod menu with smooth movement, the wide picture, four players and double jump switched on" width="400"> | <img src="docs/images/menu-online.png" alt="The online menu: host a game, join a game" width="400"> |
 
@@ -94,14 +108,19 @@ The first gamepad is player 1, the second one player 2. If player 1 plays on the
 | **M** | Sound off and on |
 
 Every key and button can be changed under **Escape**, **Options**, and the other players can have keys as well. Lives, difficulty, red blood,
-volume, memory cards and more are there, too: see [Playing](docs/playing.md).
+volume, memory cards, light, picture tube and more are there, too: see [Playing](docs/playing.md).
 
 ## How close is it to the original?
 
-Bots have played all six missions to the ending, in MS2EX and in MAME at the same time. Every one of the more than 100,000 frames had
+Bots have played all six missions to the ending, in MS2EX and in MAME at the same time. Every one of the more than 300,000 frames had
 exactly the same memory contents on both sides. The start of the machine, the attract sequence, the pictures and the sound are
-compared as well, and so is almost every single branch of the program. The wide picture, the smooth movement and the online game only
-change what you see and how the controls get there, never the game. Mods can change it, as you like.
+compared as well, and so is almost every single branch of the program.
+
+The slowdown is modelled from the time that the original's processor needs. About 99 of 100 frames take exactly as long as on the arcade
+machine, and a whole mission normally comes out within 0.2 percent.
+
+The wide picture, the new renderer, the new sound, the smooth movement and the online game only change what you see and hear and how the
+controls get there, never the game. Mods can change it, as you like.
 
 MAME is only used for these comparisons. There is no emulator inside of MS2EX.
 
@@ -110,7 +129,9 @@ pictures. So far it has only run in Ubuntu inside of Windows (WSL), not on a PC 
 please report what you find. The Android app is newer still: it passes the same comparisons on a virtual phone and has run on one real phone so
 far. Nobody has tried macOS yet.
 Playing online has been tested over simulated bad connections and between two computers in one home, not yet between two homes. Four players
-have been tested in all six missions, but by bots: not yet by four people with gamepads.
+have been tested in all six missions, but by bots: not yet by four people with gamepads. The new renderer has run on one graphics card so far,
+with Direct3D 12 and Vulkan on Windows; if yours cannot do it, the game goes on with the usual picture. The next version cannot play online with
+0.3.0 or older, because its slowdown is closer to the original's: take the same version on both computers.
 
 ## Build it yourself
 
@@ -200,7 +221,7 @@ If you would like to work on the code:
 | `src/recomp` | The game: the translated program, free of anything that belongs to a platform |
 | `src/video`, `src/audio` | The picture and the sound chip |
 | `src/runtime` | Sessions, mods, smooth and wide display, the new sound, online play |
-| `src/platform/sdl3` | Window, sound, controls and network, and the Android app |
+| `src/platform/sdl3` | Window, the new renderer, sound, controls and network, and the Android app |
 | `mods` | Example mods |
 | `tools` | Tests, comparisons with MAME, mod tools |
 
