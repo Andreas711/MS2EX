@@ -8,6 +8,43 @@ The display mismatch of 2026-12-23 is resolved and its task list outdated. **The
 The old slope-melee and upper-body recordings remain available as regression
 coverage. Neither is assigned as an active bug.
 
+### 2026-12-31: the menu with all options
+
+- **Escape** opens `GameMenu`, now the menu of every platform. It has all options of the command line but those for tests, and every key and button (`PlayerOptions`, one table).
+  What is chosen there goes to `save/options.txt`; `save/display.txt` of version 0.2 is taken over once. The command line counts more and is not kept. Escape no longer closes the program.
+- Player 2 can have keys on the keyboard. At first there are none.
+- F3, F7 and F9 are also the first lines of the mod list. The window's title is only the name.
+- The operator's settings, scores and the card are taken at each new game (`use_choices` in `main.cpp`). Automated runs read and write nothing of it.
+- `options.txt` lies beside the ROM folder that was found, or in the current directory with `--roms`. **A test with real key presses needs `--roms` and a directory of its own**, or it changes the player's choices.
+
+### 2026-12-31: Four players, a mod
+
+`--four-players`, or the fourth line of the mod list (**F4**). For players: [modding.md](modding.md), "Four players". The code is `SecondPair` (`runtime/second_pair.h`).
+
+- The game knows two players by fixed addresses: directors `0x1011F4`, `0x10129C`, actors `0x101494`, `0x10153C`, and 18 ranges of variables for exactly two (`kVariables`). The second pair has four ordinary places of the object
+  list and a copy of these variables. While one of its actors runs, both pairs' records and variables have changed places, and every address of them in work RAM with them.
+- Actors of nobody run for the nearer pair, a vehicle for its driver's. What such an actor does to all players at once is repeated for the other pair on a copy of work RAM.
+- **The core only asks `NativeActorHost::runner` and `camera_players`.** Both are null without the mod; then no line of it runs.
+- Its own solutions, not the original's: the lower display, "3UP" and "4UP" over new soldiers, the choice of a soldier 32 lines lower, a second round of the prisoner tally, rejoining after GAME OVER while others play.
+- Everything that changes is in `SecondPair::State`, a part of `SessionSnapshot`. So the smooth display, going back and recordings work. Online games switch the mod off: packets carry two players.
+- **Checked** by `check_four_players.py`: all areas of all missions with and without invincibility, vehicles, five special cases, smooth and wide display, copies, a recording of `MSlug2`. Longer games by the same bots
+  ran through Missions 4 to 6, their endings and into a new game. All other checks run without the mod and give what they gave before.
+- With four, at least 24 places of the object list stayed free where 30 did with two. With the original's slowdown, 3,000 frames took 8 % (Mission 1) and 17 % (Mission 3) longer.
+- **Not tried:** four gamepads, and people. MAME cannot confirm any of it. Online play for four would need packets for four and a decision who waits for whom.
+
+### 2026-12-31: Android
+
+An app for Android 8 or newer, for ARM and x86 processors of 64 bits. What it does and how it is built: [android.md](android.md).
+
+- New: `TouchControls` and `GameMenu` (runtime), `phone.cpp` and `android/` (SDL3 backend), `tools/make_apk.py`, `tools/check_android.py`, `touch_tests`. `--touch` tries the controls on a computer.
+- Clang's library has no `from_chars` for floating point: `mods.cpp` reads seconds itself. One narrowing in `stage_data.cpp` became a cast.
+- SDL tells only an event watch that the app is in front again, not the queue, and keeps the letterbox's viewport after its logical presentation is switched off.
+- **Compared on a virtual phone** (Android 15, x86-64) with Windows: unit tests, 1,500 periods of each mission with wide and smooth display, an online game over a simulated
+  network, 4,000 periods of sound, picture, work RAM and video RAM, and eight pictures of the logo are the same. A Windows host and the virtual phone played one online game with the same
+  checksums. Every menu, the keyboard, leaving and coming back, turning the phone round, quitting and the choice of a wrong and a right ZIP file were tried by touch.
+- **Not tried:** a real phone. The ARM program is only compiled. Its speed, its sound and a gamepad are unknown. A camera cut-out was tried with Android's simulation of one.
+- Not published. That needs a version number and a signing key that is kept for good.
+
 ### 2026-12-30: Linux
 
 The programs build with GCC 15.2 on Linux x64 (Ubuntu 26.04 inside of WSL), with X11, Wayland, PulseAudio, PipeWire and ALSA in SDL3. How to build and pack them:
@@ -34,13 +71,13 @@ The programs build with GCC 15.2 on Linux x64 (Ubuntu 26.04 inside of WSL), with
 - **Menus** (missions, mods, online): the letters keep their dark edge (pixel value 7 of the cartridge's fix tiles), which had been filled with the text's colour. They are drawn on a
   layer over any picture (`draw_layer`, `SmoothDisplay::show_menu`), so that the wide and the smooth display go on behind them. Before, an open menu brought back the original's
   picture, stretched to the window.
-- **Screenshots** for the README are in `docs/images/`: pictures of `play_scripts wide` (seed 1), each pixel enlarged four times. They are the only pictures of the game that belong
+- **Screenshots** for the README are in `docs/images/`: pictures of `play_scripts wide` (seed 1), each pixel enlarged four times. The one with four players is period 6530 of `play_scripts four ROM/extracted 1 2 2300 5 SCRIPT wide,pictures=DIR:6530:1000`. After a change of a menu, make its picture anew. The note about version 0.2.3 under "Get started" goes with the next release. They are the only pictures of the game that belong
   in the repository.
 
 ### Completed 2026-12-30: the wide picture (M7)
 
 This was the last open part of M7.
-**F9**, `--wide`: 320 to 448 pixels on a line, as the window's shape asks for, always filling it. Off by default, remembered in `save/display.txt`, together with smooth display,
+**F9**, `--wide`: 320 to 448 pixels on a line, as the window's shape asks for, always filling it. Off by default, remembered, together with smooth display,
 mods and online play. The guide with the technical part is [widescreen.md](widescreen.md).
 
 - The game's logic, work RAM and sound are untouched. `SpriteLog` keeps the strips and scenery columns that the game leaves out beside the picture, only while the wide display is on.

@@ -289,7 +289,9 @@ void CampaignActor::draw_at(u32 sprite, u32 offset) {   // the sprite, offset fr
 void CampaignActor::latch_inputs() { ok &= latch_player_inputs_in_work_ram(r); }
 void CampaignActor::mission_frame() {   // what the director does after its own state: inputs, combat clocks, checkpoint, camera script
     auto context = layer_context(*this);
-    const auto frame = run_mission_frame_in_work_ram(context, a, StageCameraScriptHost{});
+    StageCameraScriptHost camera{};
+    camera.players = host.camera_players;
+    const auto frame = run_mission_frame_in_work_ram(context, a, camera);
     ok &= frame.ok;
 }
 void CampaignActor::level_label() {     // "LEVEL-n" under the HUD when the soft DIP switch asks for it

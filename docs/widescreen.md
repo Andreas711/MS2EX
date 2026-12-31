@@ -5,7 +5,7 @@ window has room for: 398 on a screen of 1920x1080, up to 448 in a wider window. 
 game itself runs exactly as without it: only the display looks farther to both sides.
 
 It is off at first, so that the picture is the arcade machine's. **F9** turns it on and off, and the game remembers it
-(`save/display.txt`).
+(`save/options.txt`).
 
 | Option | Meaning |
 | --- | --- |

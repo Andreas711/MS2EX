@@ -99,6 +99,7 @@ bool GameSession::power_on(PowerOn start) {
     load_.reset();
     list_wait_.reset();
     if (rules_ != nullptr) rules_->reset();
+    if (second_pair_ != nullptr) second_pair_->reset(rules_);
     overlaps_ = frame_due_ = false;
     timer_due_ = -1;
     timed_head_ = timed_count_ = 0U;
@@ -295,6 +296,7 @@ void GameSession::save(SessionSnapshot& out, bool with_sound) const {
     if (with_sound) sound_.save(out.sound);
     else out.sound.sound.reply_ = sound_.reply();
     if (rules_ != nullptr) out.rules = rules_->state();
+    if (second_pair_ != nullptr) out.second_pair = second_pair_->state();
     if (state_.ram.sprites != nullptr) out.sprites.assign(1U, *state_.ram.sprites);
     else out.sprites.clear();
 }
@@ -306,6 +308,7 @@ void GameSession::restore(const SessionSnapshot& from, bool with_sound) {
     if (with_sound) sound_.restore(from.sound);
     else sound_.set_reply(from.sound.sound.reply_);
     if (rules_ != nullptr) rules_->restore(from.rules);
+    if (second_pair_ != nullptr) second_pair_->restore(from.second_pair);
     if (log != nullptr && !from.sprites.empty()) *log = from.sprites.front();
 }
 
@@ -333,7 +336,7 @@ void GameSession::draw_mission_menu(hal::FrameBuffer& frame) const {
         const char digit = static_cast<char>('1' + i);
         label(x + 10, 166, std::string_view(&digit, 1), white, 2);
     }
-    label(40, 199, "ARROWS CHOOSE  Z START  X BACK", white);
+    label(160 - static_cast<int>(menu_words_.size()) * 4, 199, menu_words_, white);
 }
 
 // The cartridge gives the machine back: through SYSTEM_RETURN (0xC00444), or because a credit interrupted the attract
@@ -445,6 +448,7 @@ bool GameSession::run_vblank(const hal::PadState& input) {
         return false;
     }
     apply(writes_);
+    if (second_pair_ != nullptr) second_pair_->press_start(state_.ram, coins_, input);
     if (sound_command) sound_.command(*sound_command);
     if (context.result.title_expired) menu_.stage = 0U;
     if (context.result.leaves_cartridge) leave_cartridge(false);
@@ -592,6 +596,10 @@ void GameSession::run_frame(const hal::PadState& input, bool in_last_period) {
     if (rules_ != nullptr) {
         inputs.actor_host.hook = rules_;
         rules_->run_frame(state_.ram, storage_.p1_rom(), storage_.p2_rom(), state_.bios_d00046);
+    }
+    if (second_pair_ != nullptr) {
+        second_pair_->begin_frame(state_.ram, storage_.p1_rom(), storage_.p2_rom(), input, rules_, state_.bios_d00046);
+        inputs.actor_host.runner = second_pair_;
     }
     if (original) {
         load_.begin_frame(observer_, in_last_period);

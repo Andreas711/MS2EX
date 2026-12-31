@@ -32,6 +32,10 @@ public:
     // One display period.
     Result step(const hal::PadState& input, const Keys& keys);
     void draw(hal::FrameBuffer& frame, hal::TileSource& tiles) const;
+    // A finger on the picture; the next step() takes the line it points at.
+    void tap(int x, int y);
+    // For fingers instead of keys: other words at the bottom, and the address stands above the keyboard on the screen.
+    void set_touch(bool touch) { touch_ = touch; }
 
 private:
     enum class Page : std::uint8_t { choice, address, busy, message };
@@ -41,7 +45,7 @@ private:
     std::size_t cursor_ = 0U;
     std::uint8_t previous_ = 0xFFU;
     unsigned time_ = 0U;
-    bool open_ = false;
+    bool open_ = false, tapped_ = false, touch_ = false;
 };
 
 }  // namespace mslug2::runtime

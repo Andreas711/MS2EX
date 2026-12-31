@@ -912,7 +912,7 @@ TerrainProbeConfig make_terrain_probe_config(
         : ((gate_byte == 0U) ? 0xFFU : 0x00U);
     return TerrainProbeConfig{
         0U,
-        bounded ? 0xFFU : 0x00U,
+        static_cast<std::uint8_t>(bounded ? 0xFFU : 0x00U),
         mode_435b,
         0U,
         gate,
@@ -9651,7 +9651,7 @@ StageCameraScriptResult run_stage_camera_script_body(StageLayerRamContext& conte
             if (host.probe_players) {
                 probe = host.probe_players();
             } else {
-                const auto native = probe_stage_camera_players(ram);
+                const auto native = host.players != nullptr ? host.players->probe : probe_stage_camera_players(ram);
                 probe = std::array<std::uint16_t, 5>{native.d0, native.d1, native.d2, native.d3, native.d7};
             }
             if (!probe) { result.needs_host = true; return result; }
@@ -9662,7 +9662,7 @@ StageCameraScriptResult run_stage_camera_script_body(StageLayerRamContext& conte
             const auto [p0, p1, p2, p3, d7] = *probe;
             const auto inside = [&](std::uint16_t x, std::uint16_t y, std::uint32_t player) {
                 return static_cast<std::uint16_t>(x - d4) < *w && static_cast<std::uint16_t>(y - d5) < *h &&
-                       (ram.bytes[player + 0x13U - 0x100000U] & 0x40U) != 0U;
+                       (host.players != nullptr ? host.players->settled : (ram.bytes[player + 0x13U - 0x100000U] & 0x40U) != 0U);
             };
             if (d7 == 0U) stop = true;
             else {
@@ -9733,8 +9733,9 @@ StageCameraPlayerProbe probe_stage_camera_players(const CartridgeRam& ram) noexc
     return probe;
 }
 
-std::pair<std::uint32_t, std::uint32_t> stage_camera_follow_delta(const CartridgeRam& ram, std::uint32_t actor) noexcept {
-    const auto probe = probe_stage_camera_players(ram);
+std::pair<std::uint32_t, std::uint32_t> stage_camera_follow_delta(const CartridgeRam& ram, std::uint32_t actor,
+                                                                  const StageCameraPlayers* players) noexcept {
+    const auto probe = players != nullptr ? players->probe : probe_stage_camera_players(ram);
     if (probe.d7 == 0U) return {0U, 0U};
     const auto s16 = [](std::uint16_t v) { return static_cast<std::int16_t>(v); };
     auto lo_x = probe.d0, hi_x = probe.d2, lo_y = probe.d1, hi_y = probe.d3;
@@ -9779,7 +9780,7 @@ StageCameraScriptResult drive_stage_camera_in_work_ram(StageLayerRamContext& con
     if (!stage_ram_address(actor, 0x70U)) return {};
     ScopedRamTransaction tx(context.ram);
     auto& r = tx.ram();
-    const auto [d0, d1] = stage_camera_follow_delta(r, actor);
+    const auto [d0, d1] = stage_camera_follow_delta(r, actor, host.players);
     if (!tick_stage_camera_layers_in_work_ram(r, d0, d1)) return {};
     StageLayerRamContext inner{r, context.p1, context.p2, context.reg_write, context.coverage};
     auto result = run_stage_camera_script_in_work_ram(inner, host);
@@ -10109,7 +10110,7 @@ MissionFrameResult run_mission_frame_in_work_ram(StageLayerRamContext& context, 
     if (!run_mission_checkpoint_tick_in_work_ram(w, context.p1, context.p2)) return result;
     if (!count_actor_categories_in_work_ram(w, actor_a6)) return result;
     clear_ladder_write_buffer_in_work_ram(w);
-    result.players_present = probe_stage_camera_players(w).d7 != 0U;
+    result.players_present = (host.players != nullptr ? host.players->probe : probe_stage_camera_players(w)).d7 != 0U;
     result.camera = drive_stage_camera_in_work_ram(sub, actor_a6, host);
     if (!result.camera.ok) {
         result.needs_host = result.camera.needs_host;
@@ -35397,12 +35398,23 @@ static NativeActorDispatchResult dispatch_actor(CartridgeRam& ram, std::span<con
 
 NativeActorDispatchResult dispatch_native_actor_in_work_ram(CartridgeRam& ram, std::span<const std::uint8_t> p1_rom,
     std::span<const std::uint8_t> p2_rom, std::uint32_t actor_a6, const NativeActorHost& host) noexcept {
+    if (host.runner != nullptr) {
+        auto its = host;
+        its.runner = nullptr;
+        return host.runner->run_actor(ram, p1_rom, p2_rom, actor_a6, its);
+    }
     if (host.hook == nullptr || !is_valid_object_ram_address(actor_a6)) return dispatch_actor(ram, p1_rom, p2_rom, actor_a6, host);
     const NativeActorCall call{ram, p1_rom, p2_rom, actor_a6, ram_read_u32(ram, actor_a6), host.bios_d00046};
     if (!host.hook->before_actor(call)) return {.known = true, .ok = true, .resume_actor_a6 = actor_a6};
     auto result = dispatch_actor(ram, p1_rom, p2_rom, actor_a6, host);
     if (result.ok && !result.system_return && !actor_left(ram, actor_a6, result)) host.hook->after_actor(call);
     return result;
+}
+
+NativeActorDispatchResult dispatch_native_actor_on_copy(CartridgeRam& copy, std::span<const std::uint8_t> p1_rom,
+    std::span<const std::uint8_t> p2_rom, std::uint32_t actor_a6, const NativeActorHost& host) noexcept {
+    ActiveRamTxGuard guard(copy);
+    return dispatch_native_actor_in_work_ram(copy, p1_rom, p2_rom, actor_a6, host);
 }
 
 NativeActorDispatchResult dispatch_first_translation_in_work_ram(CartridgeRam& ram, std::span<const std::uint8_t> p1_rom,

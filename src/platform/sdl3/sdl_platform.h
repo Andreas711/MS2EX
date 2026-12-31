@@ -6,11 +6,16 @@
 #include "mslug2/hal/clock.h"
 #include "mslug2/hal/input.h"
 #include "mslug2/hal/video.h"
+#include "mslug2/runtime/player_options.h"
+#include "mslug2/runtime/touch_controls.h"
 
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <atomic>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -18,26 +23,39 @@ namespace mslug2::platform {
 
 struct WindowEvents {
     bool quit = false;      // window closed
-    bool escape = false;    // Escape: leaves a menu, else the game
-    bool mods = false;      // F4: the menu of mods
-    bool slowdown = false;  // F3: the original's slowdown on or off
-    bool smooth = false;    // F7: the smooth display on or off
-    bool wide = false;      // F9: the wide picture on or off
-    bool restart = false;   // F5
-    bool online = false;    // F8: the menu for a game over the network
+    bool escape = false;    // Escape: opens the menu, or goes back in one
+    // The keys that PlayerOptions has for these.
+    bool mods = false;      // the menu of mods
+    bool slowdown = false;  // the original's slowdown on or off
+    bool smooth = false;    // the smooth display on or off
+    bool wide = false;      // the wide picture on or off
+    bool full_screen = false;
+    bool restart = false;
+    bool online = false;    // the menu for a game over the network
+    bool missions = false;  // the title with a credit and the mission menu
+    bool capture = false;   // record the current frame and replay diagnostics
+    bool mute = false;      // sound off or on
     // While enter_text is on: what was typed or pasted, and the keys that edit it.
     std::string text{};
     bool erase = false, enter = false;
-    bool missions = false;  // F2: the title with a credit and the mission menu
-    bool capture = false;   // F6: record the current frame and replay diagnostics
-    bool mute = false;      // M: sound off or on
+    // While catch_code is on, only this comes from the keyboard and the gamepads: what was pressed, as PlayerOptions numbers it.
+    int key = runtime::PlayerOptions::kNone, button = runtime::PlayerOptions::kNone;
+    std::optional<std::string> file{};  // the answer to ask_for_file
+    bool menu = false;      // the menu for machines without a keyboard: Android's back, a gamepad's guide button, or its place on a touch screen
+    bool returned = false;  // the program was in the background and is seen again
+    bool other_rate = false;            // the screen shows another number of pictures per second now
+    struct Tap { int x = 0, y = 0; };   // in the original's 320x224 pixels, where the host's menus are drawn
+    std::optional<Tap> tap{};           // a finger on the picture while a menu is open
 };
 
 class SdlPlatform final : public hal::VideoOutput, public hal::InputSource, public hal::Clock,
                           public hal::AudioOutput {
 public:
-    // Opens a window of `scale` times 320x224. On failure returns false; error() says why.
-    bool open(const std::string& title, int scale);
+    // Opens a window of `scale` times 320x224. `touch`: with controls on the screen, and a picture as high as the window. On Android it is
+    // the whole screen. On failure returns false; error() says why.
+    bool open(const std::string& title, int scale, bool touch = false);
+    // On a touch screen there is only a way back while a menu is open; everything else belongs to the menu.
+    void show_menu_controls(bool menu_open);
     // Opens the default sound device at this volume (0..1). Without it play() does nothing.
     bool open_audio(float volume);
     void set_volume(float volume);
@@ -45,8 +63,18 @@ public:
     ~SdlPlatform() override;
 
     WindowEvents poll_events();
-    void set_title(const std::string& title);
     void enter_text(bool on);
+    void catch_code(bool on) { catching_ = on; }
+    void set_keys(const runtime::PlayerOptions& options) { keys_ = options; }
+    // What a key or a gamepad's button is called, in letters that the menus have.
+    [[nodiscard]] std::string code_name(bool button, int code) const;
+    // The controls in one of the host's menus, for player 1: the arrows, Enter and Backspace work there whatever the player has chosen.
+    hal::PadState read_menu();
+    [[nodiscard]] bool full_screen() const { return (SDL_GetWindowFlags(window_.get()) & SDL_WINDOW_FULLSCREEN) != 0U; }
+    void set_full_screen(bool on) { (void)SDL_SetWindowFullscreen(window_.get(), on); }
+    void set_window_scale(int scale);
+    // Lets the player choose a file, or a folder; poll_events brings the answer.
+    void ask_for_file(bool folder);
 
     bool present(const hal::FrameBuffer& frame, std::string_view message) override;
     void fill_window(bool fill) override { fill_ = fill; }
@@ -65,6 +93,14 @@ public:
 
 private:
     void draw_message(std::string_view message, int width);
+    void draw_controls();
+    // A round or longish shape, filled or only its edge, in pixels of the window.
+    void draw_shape(const runtime::TouchControls::Shape& shape);
+    // Where a pixel of the window is in the host's menus.
+    [[nodiscard]] WindowEvents::Tap in_menu(runtime::TouchPoint at) const;
+    [[nodiscard]] runtime::TouchPoint window_size() const;
+    // Whether the picture's pixels are not whole multiples of the screen's, and so are drawn larger and averaged at their edges.
+    [[nodiscard]] bool soft() const { return fill_ || touch_; }
     // Has the texture ready for a picture of this size, and one more column beside it: where a filled window takes the average of
     // neighbouring pixels, the last one needs a neighbour as well.
     bool prepare(int width, int height);
@@ -78,7 +114,19 @@ private:
     };
     using Gamepad = std::unique_ptr<SDL_Gamepad, Deleter<SDL_CloseGamepad>>;
 
+    static bool SDLCALL watch(void* platform, SDL_Event* event);
+    // The answer may come late and from another thread.
+    struct Answer {
+        std::mutex lock;
+        std::optional<std::string> file;
+    };
+    static void SDLCALL answered(void* answer, const char* const* files, int filter);
+    [[nodiscard]] bool pressed(SDL_Gamepad* gamepad, int button) const;
+    void take_key(WindowEvents& events, SDL_Scancode key) const;
+    hal::PadState read(bool menu);
+
     bool initialized_ = false;
+    std::atomic<bool> returned_{false};
     std::unique_ptr<SDL_Window, Deleter<SDL_DestroyWindow>> window_;
     std::unique_ptr<SDL_Renderer, Deleter<SDL_DestroyRenderer>> renderer_;
     using Texture = std::unique_ptr<SDL_Texture, Deleter<SDL_DestroyTexture>>;
@@ -86,11 +134,18 @@ private:
     int texture_width_ = 0, texture_height_ = 0;
     bool fill_ = false, filled_ = false;            // wanted; as the renderer is set
     int logical_width_ = 0;                         // of the picture that the renderer is set for
-    bool entering_text_ = false;
+    bool presentation_set_ = false;
+    bool entering_text_ = false, catching_ = false;
+    runtime::PlayerOptions keys_;
+    std::shared_ptr<Answer> answer_ = std::make_shared<Answer>();
+    bool touch_ = false, controls_shown_ = false, menu_open_ = false;
+    runtime::TouchControls controls_;
+    int swipe_ = 0;                                 // lines that a menu still has to go
+    bool swipe_pressed_ = false;
     std::unique_ptr<SDL_AudioStream, Deleter<SDL_DestroyAudioStream>> audio_;
     float waiting_ = 0.0F;              // smoothed number of samples between play() and the device
     float speed_ = 1.0F;
-    std::array<Gamepad, 2> gamepads_;   // players 1 and 2, in the order they were connected
+    std::array<Gamepad, 4> gamepads_;   // in the order they were connected
 };
 
 // Writes the picture as a BMP file.

@@ -6,14 +6,35 @@ Nothing has to be compiled. A mod is applied to the copy of the ROM set in memor
 
 Without a mod the game is the original, and none of this code runs. Mods are off until you switch one on.
 
-- **F4** in the game shows the mods. Up and down choose, Z switches, X goes back. After a change the game starts anew.
-  The choice is kept in `save/mods.txt`.
+- **F4** in the game shows the mods. Up and down choose, **Enter** switches, **Escape** goes back. After a change of the mods the game starts
+  anew. The choice is kept in `save/mods.txt`.
+- The first three of the list belong to the program and need no restart: no slowdown (**F3**), [smooth movement](smooth-display.md)
+  (**F7**) and the [wide picture](widescreen.md) (**F9**). The fourth, [four players](#four-players), is a mod inside of the program and
+  starts the game anew. All four are kept in `save/options.txt`.
 - `MSlug2.exe --mods double-jump,big-pickups` plays with these mods whatever the menu says, `--no-mods` without any.
   `--mods-dir` names another folder than `mods/`.
 - Several mods can be on at once. They are applied in the order in which they were switched on; where two change the same
   thing, the later one counts and a message says so.
 - Scores made with mods go to `save/mslug2_mods.sav`, apart from the others.
 - A mod with a mistake is left out as a whole. The game says so, with the line; so does `python tools/mod_tool.py check NAME`.
+
+## Four players
+
+With **Four players** switched on (**F4**, or `--four-players`), two more can join a game as player 2 does: with their Start button and a
+credit, at the beginning or at any time later. They choose a soldier, and two of the same kind are fine. Lives, weapons, grenades, vehicles, prisoners,
+score and place in the ranking are their own. Their display is below that of players 1 and 2.
+
+- **Gamepads:** the first four are players 1 to 4. With the keyboard for player 1, set **First gamepad of** to 2 (**Escape**, **Options**,
+  **Gamepad**); then three gamepads are enough for four.
+- **Keys:** players 3 and 4 have none at first. Their pages are under **Escape**, **Options** while the mod is on.
+- The picture stays with all four: whoever is behind holds it back, as with two players.
+- Four shoot more than the original was made for. With its slowdown, busy moments take up to a sixth longer than with two players. **F3**
+  switches it off.
+- The other mods work together with it. Rules for `p1` also count for player 3, and those for `p2` for player 4, each with variables of their own.
+- It is for one computer. In a game over the network it is off.
+
+The game itself knows only two players. The mod gives players 3 and 4 the same set of variables as 1 and 2 have, and while one of their actors
+runs, the two sets change places. So the translated code plays for them unchanged, and without the mod none of this runs.
 
 ## The first mod
 
@@ -180,12 +201,13 @@ In an [online game](online.md) both players need the same mods in the same order
 | Rules: compiler and runner, no heap while running | `src/runtime/mod_rules.cpp` |
 | PNG and WAV readers | `src/runtime/mod_files.cpp` |
 | Menu | `src/runtime/mod_menu.cpp`, `src/runtime/host_text.cpp` |
+| Players 3 and 4 | `src/runtime/second_pair.cpp`, `NativeActorHost::runner` and `camera_players` in the core |
 | Sounds over the driver | `src/runtime/sound_system.cpp`, `SoundDriverPorts::replaces` |
 | Where the ROM has code | `src/runtime/program_code.inc`, from `python tools/rom_graph.py --write-code-ranges` |
 
 `mod_tests` (synthetic data) and `python tools/check_mods.py` (your ROM set) check all of it. The second one exchanges every
 sprite, tile, letter and palette of four moments for ones with other colour numbers and expects the same screen, pixel by
-pixel, and replaces each of the 284 sounds.
+pixel, and replaces each of the 284 sounds. `python tools/check_four_players.py` plays all six missions with four.
 
 A platform without a file system or without RAM for a copy of the ROM set, such as the RP2350, gets its mods when the image
 for its flash is made: the same loader changes the data before it is written there.

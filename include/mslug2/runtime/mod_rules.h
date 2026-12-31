@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace mslug2::runtime {
@@ -39,6 +40,8 @@ public:
     };
     [[nodiscard]] const State& state() const { return state_; }
     void restore(const State& from) { state_ = from; }
+    // Other variables for a while: with four players the second pair has its own.
+    void exchange(State& with) { std::swap(state_, with); }
     // Before a game frame.
     void run_frame(recomp::CartridgeRam& ram, std::span<const std::uint8_t> p1, std::span<const std::uint8_t> p2, std::uint8_t bios_d00046);
     bool before_actor(const recomp::NativeActorCall& call) override;

@@ -1,6 +1,6 @@
 # MS2EX
 
-**Metal Slug 2, rebuilt from its own ROM as a native PC game.**
+**Metal Slug 2, rebuilt from its own ROM as a native game for Windows, Linux and Android.**
 
 ![Mission 3 in the wide picture: Marco jumps between two tanks on the train](docs/images/widescreen.png)
 
@@ -14,6 +14,7 @@ On top of that come a few things the arcade machine never had. They are all off 
 - **Smooth movement** at your screen's rate, whatever it is: 60, 120, 144, 165 or 240 Hz.
 - **No slowdown**, at the press of a key.
 - **Two players online**, directly from one computer to the other.
+- **Four players** at one computer, as a mod: two more soldiers with their own lives, weapons and scores.
 - **Mods:** change values, texts, colours, pictures, sounds and rules with a text file.
 - **Mission select:** start with any of the six missions.
 
@@ -36,26 +37,37 @@ All six missions fill the window:
 | <img src="docs/images/mission-3.png" alt="Mission 3: a boat under the railway bridge fires rockets" width="400"><br>Mission 3 | <img src="docs/images/mission-4.png" alt="Mission 4: an explosion in the market street" width="400"><br>Mission 4 |
 | <img src="docs/images/mission-5.png" alt="Mission 5: helicopter and soldiers in the city" width="400"><br>Mission 5 | <img src="docs/images/mission-6.png" alt="Mission 6: rockets rise from the icy water" width="400"><br>Mission 6 |
 
+With the [mod for four players](docs/modding.md#four-players), all four soldiers are in the game together:
+
+<img src="docs/images/four-players.png" alt="Mission 1 with four players: Tarma on a truck, Eri, Fio and Marco in the market street, and the scores of all four" width="812">
+
 The menus lie over the game, which waits behind them:
 
-| Missions (**F2**) | Mods (**F4**) | Online (**F8**) |
-| :---: | :---: | :---: |
-| <img src="docs/images/menu-missions.png" alt="The mission menu over the title" width="270"> | <img src="docs/images/menu-mods.png" alt="The mod menu with double jump and Marco in purple switched on" width="270"> | <img src="docs/images/menu-online.png" alt="The online menu: host a game, join a game" width="270"> |
+| Options (**Escape**) | Missions (**F2**) |
+| :---: | :---: |
+| <img src="docs/images/menu-options.png" alt="The options of the picture: smooth movement, wide picture, full screen, window size" width="400"> | <img src="docs/images/menu-missions.png" alt="The mission menu over the title" width="400"> |
+| **Mods (F4)** | **Online (F8)** |
+| <img src="docs/images/menu-mods.png" alt="The mod menu with smooth movement, the wide picture, four players and double jump switched on" width="400"> | <img src="docs/images/menu-online.png" alt="The online menu: host a game, join a game" width="400"> |
 
 ## Get started
 
+> **The newest download is version 0.2.3.** It does not have the menu with all options, the four players and the Android app yet. They are in
+> the source here and come with the next version. Until then, [build it yourself](#build-it-yourself) to try them.
+
 1. **Download** the newest version from the [releases page](https://github.com/Andreas711/MS2EX/releases/latest) and unpack it into a
-   folder of its own: `MS2EX-…-windows-x64.zip` for Windows, `MS2EX-…-linux-x64.tar.gz` for Linux.
+   folder of its own: `MS2EX-…-windows-x64.zip` for Windows, `MS2EX-…-linux-x64.tar.gz` for Linux. For a phone, take `MS2EX-…-android.apk`
+   and go on with [MS2EX on Android](docs/android.md).
 2. **Add your game:** put your `mslug2.zip` (NGM-2410) into the folder `ROM`. It stays packed.
 3. **Play:** start `MSlug2.exe` on Windows or `./MSlug2` on Linux.
 
 - **Windows:** 64-bit Windows 10 or 11 (tested on 11). The program is not signed, so Windows may ask before it starts it for the first time.
 - **Linux:** a 64-bit PC with glibc 2.38 or newer, such as Ubuntu 24.04, Debian 13 or Fedora 39.
+- **Android:** version 8 or newer on a 64-bit processor. The controls are on the screen; the app asks for your `mslug2.zip`.
 
-Nothing has to be installed. If you would rather not run a download, [build it yourself](#build-it-yourself).
+On a computer nothing has to be installed. If you would rather not run a download, [build it yourself](#build-it-yourself).
 
 The game starts like the arcade machine, with a few seconds of hardware test. Insert a coin with **5** and press **Enter**, or press
-**F2** to choose a mission right away.
+**F2** to choose a mission right away. **Escape** opens the menu.
 
 ## Controls
 
@@ -68,22 +80,24 @@ The game starts like the arcade machine, with a few seconds of hardware test. In
 | **5** | Back | Insert a coin |
 | **Enter** | Start | Start |
 
-The first gamepad is player 1, the second one player 2.
+The first gamepad is player 1, the second one player 2. If player 1 plays on the keyboard, set **First gamepad of** to 2 under **Escape**,
+**Options**, **Gamepad**. With the [mod for four players](docs/modding.md#four-players) the next two gamepads are players 3 and 4.
 
 | Key | |
 | :--- | :--- |
+| **Escape** | The menu, with all options |
 | **F2** | Choose a mission |
 | **F3** | Slowdown off and on |
-| **F4** | [Mods](docs/modding.md) |
+| **F4** | [Mods](docs/modding.md), four players, and the switches of **F3**, **F7** and **F9** |
 | **F5** | Start again |
 | **F7** | [Smooth movement](docs/smooth-display.md) |
 | **F8** | [Play online](docs/online.md) |
 | **F9** | [Wide picture](docs/widescreen.md) |
 | **F11** | Full screen |
 | **M** | Sound off and on |
-| **Escape** | Quit |
 
-Lives, difficulty, red blood, memory cards and more: see [Playing](docs/playing.md).
+Every key and button can be changed under **Escape**, **Options**, and the other players can have keys as well. Lives, difficulty, red blood,
+volume, memory cards and more are there, too: see [Playing](docs/playing.md).
 
 ## How close is it to the original?
 
@@ -96,8 +110,10 @@ MAME is only used for these comparisons. There is no emulator inside of MS2EX.
 
 **What to know before you play:** the Linux version is new. It passes the same comparisons as the Windows version and draws the same
 pictures. So far it has only run in Ubuntu inside of Windows (WSL), not on a PC that runs Linux by itself, and not with a gamepad, so
-please report what you find. Nobody has tried macOS yet.
-Playing online has been tested over simulated bad connections and between two computers in one home, not yet between two homes.
+please report what you find. The Android app is newer still: it passes the same comparisons on a virtual phone, and has not been tried on a real
+one. Nobody has tried macOS yet.
+Playing online has been tested over simulated bad connections and between two computers in one home, not yet between two homes. Four players
+have been tested in all six missions, but by bots: not yet by four people with gamepads.
 
 ## Build it yourself
 
@@ -161,6 +177,12 @@ Make a folder `ROM` in there, put your `mslug2.zip` into it, and play:
 ./build/Release/MSlug2
 ```
 
+### Android
+
+See [Building the app](docs/android.md#building-the-app).
+
+### Tests and tools
+
 The tests and tools also need [Python 3.10](https://www.python.org/) or newer, and most of them the unpacked game: `python tools/extract_rom.py`.
 
 ## Take part
@@ -181,7 +203,7 @@ If you would like to work on the code:
 | `src/recomp` | The game: the translated program, free of anything that belongs to a platform |
 | `src/video`, `src/audio` | The picture and the sound chip |
 | `src/runtime` | Sessions, mods, smooth and wide display, online play |
-| `src/platform/sdl3` | Window, sound, controls and network |
+| `src/platform/sdl3` | Window, sound, controls and network, and the Android app |
 | `mods` | Example mods |
 | `tools` | Tests, comparisons with MAME, mod tools |
 

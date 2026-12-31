@@ -20,7 +20,13 @@ endif()
 
 if(NOT MSVC)
     # The 68000 wraps around, and so does the translated code. Without this, GCC and Clang take for granted that signed numbers never do.
-    add_compile_options(-fwrapv "-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=")
+    # And multiplying and adding in one step, as ARM processors can, rounds differently: two machines have to agree for a game online.
+    add_compile_options(-fwrapv -ffp-contract=off "-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=")
+endif()
+
+if(ANDROID)
+    # On ARM processors a plain char has no sign. An emulator's x86 build has to behave like the phone's, or testing it would say little.
+    add_compile_options(-funsigned-char)
 endif()
 
 option(MSLUG2_BUILD_SDL3 "Build the programs that need SDL3 (MSlug2, window_tests)" ON)
@@ -67,6 +73,7 @@ target_include_directories(mslug2_audio PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/inclu
 add_library(mslug2_runtime STATIC
     src/runtime/bios_system_io.cpp
     src/runtime/file_storage.cpp
+    src/runtime/game_menu.cpp
     src/runtime/game_session.cpp
     src/runtime/host_text.cpp
     src/runtime/memory_card.cpp
@@ -74,6 +81,7 @@ add_library(mslug2_runtime STATIC
     src/runtime/online_game.cpp
     src/runtime/online_menu.cpp
     src/runtime/rollback.cpp
+    src/runtime/second_pair.cpp
     src/runtime/session_machine.cpp
     src/runtime/smooth_display.cpp
     src/runtime/smooth_screen.cpp
@@ -82,9 +90,11 @@ add_library(mslug2_runtime STATIC
     src/runtime/mods.cpp
     src/runtime/operator_settings.cpp
     src/runtime/original_pacing.cpp
+    src/runtime/player_options.cpp
     src/runtime/sound_system.cpp
     src/runtime/start_state.cpp
     src/runtime/system_rom_display.cpp
+    src/runtime/touch_controls.cpp
     src/runtime/zip_file.cpp
 )
 target_link_libraries(mslug2_runtime PUBLIC mslug2_recomp_core mslug2_video mslug2_audio)
@@ -106,7 +116,7 @@ set(SDL_STATIC OFF CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_TESTS OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
-if(UNIX AND NOT APPLE)
+if(UNIX AND NOT APPLE AND NOT ANDROID)
     # glibc 2.43 has new versions of these, and a program built there would start on no older system. SDL3 can do without them.
     foreach(function ACOSF ASINF ATAN2F LOG10F SQRTF)
         set(LIBC_HAS_${function} OFF CACHE INTERNAL "")
@@ -123,11 +133,19 @@ else()
 endif()
 
 # The game: an SDL3 window, pad input and 59.1856 Hz pacing around mslug2_runtime
-add_executable(MSlug2
+set(game_sources
     src/platform/sdl3/main.cpp
     src/platform/sdl3/udp_link.cpp
     src/platform/sdl3/sdl_platform.cpp
 )
+if(ANDROID)
+    # Started by SDL's activity, which looks for libmain.so. tools/make_apk.py makes the app of it.
+    add_library(MSlug2 SHARED ${game_sources} src/platform/sdl3/phone.cpp)
+    set_target_properties(MSlug2 PROPERTIES OUTPUT_NAME main)
+    target_link_libraries(MSlug2 PRIVATE log)
+else()
+    add_executable(MSlug2 ${game_sources})
+endif()
 target_link_libraries(MSlug2 PRIVATE mslug2_runtime SDL3::SDL3)
 if(WIN32)
     target_link_libraries(MSlug2 PRIVATE ws2_32)
@@ -135,7 +153,7 @@ else()
     find_package(Threads REQUIRED)
     target_link_libraries(MSlug2 PRIVATE Threads::Threads)
 endif()
-if(UNIX AND NOT APPLE)
+if(UNIX AND NOT APPLE AND NOT ANDROID)
     # As on Windows: the program brings the C++ runtime with it and finds SDL3 beside itself.
     target_link_options(MSlug2 PRIVATE -static-libstdc++ -static-libgcc)
     set_target_properties(MSlug2 PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
@@ -191,11 +209,17 @@ add_test(NAME mod_runtime COMMAND mod_tests)
 add_executable(smooth_tests tools/smooth_tests.cpp)
 target_link_libraries(smooth_tests PRIVATE mslug2_runtime)
 add_test(NAME smooth_display COMMAND smooth_tests)
-if(MSLUG2_BUILD_SDL3)
+if(MSLUG2_BUILD_SDL3 AND NOT ANDROID)
     add_executable(window_tests tools/window_tests.cpp src/platform/sdl3/sdl_platform.cpp)
     target_link_libraries(window_tests PRIVATE mslug2_runtime SDL3::SDL3)
     add_test(NAME window COMMAND window_tests)
 endif()
+add_executable(touch_tests tools/touch_tests.cpp)
+target_link_libraries(touch_tests PRIVATE mslug2_runtime)
+add_test(NAME touch COMMAND touch_tests)
+add_executable(options_tests tools/options_tests.cpp)
+target_link_libraries(options_tests PRIVATE mslug2_runtime)
+add_test(NAME options COMMAND options_tests)
 add_executable(archive_tests tools/archive_tests.cpp)
 target_link_libraries(archive_tests PRIVATE mslug2_runtime)
 add_test(NAME archives COMMAND archive_tests)
@@ -243,7 +267,7 @@ if(MSVC)
     target_link_options(branch_search PRIVATE /STACK:8388608)
     target_link_libraries(branch_search PRIVATE libsancov)
 endif()
-add_custom_target(dev_all DEPENDS display_probe sound_probe play_scripts branch_run recomp_probe stage_tests recomp_tests display_tests sound_tests mod_tests smooth_tests archive_tests online_tests)
-if(MSLUG2_BUILD_SDL3)
+add_custom_target(dev_all DEPENDS display_probe sound_probe play_scripts branch_run recomp_probe stage_tests recomp_tests display_tests sound_tests mod_tests smooth_tests touch_tests options_tests archive_tests online_tests)
+if(MSLUG2_BUILD_SDL3 AND NOT ANDROID)
     add_dependencies(dev_all MSlug2 window_tests)
 endif()

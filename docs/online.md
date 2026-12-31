@@ -12,7 +12,9 @@ give your address to your friend yourself.
 3. The game starts anew for both, on the title with a credit. **5** inserts more coins, **Enter** is each player's own Start.
    Both use the usual keys or a gamepad.
 
-**F8** twice leaves the game. If the other one leaves or cannot be reached for ten seconds, you can go on alone; **F5** then
+On a phone, **MENU** and **PLAY ONLINE** do what **F8** does here. A phone and a computer can play together.
+
+**F8** or **Escape** twice leaves the game. If the other one leaves or cannot be reached for ten seconds, you can go on alone; **F5** then
 returns to your own game.
 
 The same without the menu:

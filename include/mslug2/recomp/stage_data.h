@@ -4427,11 +4427,14 @@ void set_lspc_auto_animation_speed_in_work_ram(CartridgeRam& ram, std::uint16_t 
 // (index -1 stores 0), +6 = 0, +0x0B = the entry's fifth byte.
 bool load_palette_fade_list_in_work_ram(StageLayerRamContext& context, std::uint32_t list_a0);
 
+struct StageCameraPlayers;
 struct StageCameraScriptHost {
     // Command 0x20: jsr (target) with A0 = command + 8. Return false if the target is not available.
     std::function<bool(std::uint32_t target, std::uint32_t args_a0)> call_function;
     // Command 0x34: jsr 0x08FC02, returning D0..D3 and D7. Empty uses probe_stage_camera_players.
     std::function<std::optional<std::array<std::uint16_t, 5>>()> probe_players;
+    // A mod's answer instead of the two players in work RAM (NativeActorHost).
+    const StageCameraPlayers* players = nullptr;
 };
 
 struct StageCameraScriptResult {
@@ -4453,6 +4456,12 @@ struct StageCameraPlayerProbe {
     std::uint16_t d2 = 0U, d3 = 0U;   // player 2 focus (or player 1 when player 2 is absent)
     std::uint16_t d7 = 0U;            // 0xFF00: player 1 present, 0x00FF: player 2 present
 };
+// Only from a mod with more players than the game knows: the corners of the box that holds all of them, and whether they have
+// +0x13 bit 6, for which the script's command 0x34 waits.
+struct StageCameraPlayers {
+    StageCameraPlayerProbe probe{};
+    bool settled = false;
+};
 
 // P1 0x08FC02..0x08FC85: both foci start at the follow centres (+0x67BA, +0x67BC). For each player
 // slot (0x101494, 0x10153C) that is active (handler != 0x214A, P1 0x0022D4) the focus takes
@@ -4465,7 +4474,8 @@ StageCameraPlayerProbe probe_stage_camera_players(const CartridgeRam& ram) noexc
 // Y: 0 / 0x1DF from the leading player), snapped to 8 px when 0x10F000 bits 3/4 are set, scaled by
 // 0x3000 (muls.w), clamped to +/- the actor's +0x6C speed and eased a quarter of the way from the
 // previous camera velocity in the same direction.
-std::pair<std::uint32_t, std::uint32_t> stage_camera_follow_delta(const CartridgeRam& ram, std::uint32_t actor_a6) noexcept;
+std::pair<std::uint32_t, std::uint32_t> stage_camera_follow_delta(const CartridgeRam& ram, std::uint32_t actor_a6,
+    const StageCameraPlayers* players = nullptr) noexcept;
 
 // P1 0x08F980..0x08FAF9: follow delta, camera tick (0x09B228) and script tail (0x09B382..0x09B3F7).
 // Commits only on success; host-only script commands report needs_host.
@@ -4699,6 +4709,17 @@ public:
     virtual void after_actor(const NativeActorCall& call) = 0;      // not for an actor that has left
 };
 
+// A mod that runs the actors itself, for more players than the game knows. It is asked for every actor frame of the pass and calls
+// dispatch_native_actor_in_work_ram with the host it is given, in which it is no longer named. The accurate game has none.
+struct NativeActorHost;
+struct NativeActorDispatchResult;
+class NativeActorRunner {
+public:
+    virtual ~NativeActorRunner() = default;
+    virtual NativeActorDispatchResult run_actor(CartridgeRam& ram, std::span<const std::uint8_t> p1_rom,
+        std::span<const std::uint8_t> p2_rom, std::uint32_t actor_a6, const NativeActorHost& host) = 0;
+};
+
 // The memory card in the machine's slot, as the system ROM's CARD (0xC00468) and CARD_ERROR (0xC0046E) calls present it: the
 // command at 0x10FDC4, the answer at 0x10FDC6, and between them the file's address, size and number.
 class NativeMemoryCard {
@@ -4718,6 +4739,8 @@ struct NativeActorHost {
     NativeMemoryCard* card = nullptr;   // none: the slot is empty
     std::uint8_t nested = 0U;       // states of this actor that have run one another in this frame
     NativeActorHook* hook = nullptr;    // a mod's
+    NativeActorRunner* runner = nullptr;                    // a mod's
+    const StageCameraPlayers* camera_players = nullptr;     // a mod's
 };
 
 struct NativeActorDispatchResult {
@@ -4733,6 +4756,9 @@ bool actor_left(const CartridgeRam& ram, std::uint32_t actor_a6, const NativeAct
 bool is_native_actor_handler(std::uint32_t handler) noexcept;
 NativeActorDispatchResult dispatch_native_actor_in_work_ram(CartridgeRam& ram, std::span<const std::uint8_t> p1_rom,
     std::span<const std::uint8_t> p2_rom, std::uint32_t actor_a6, std::uint8_t bios_d00046) noexcept;
+// The same on a copy of work RAM that a mod keeps, without another copy for what the actor may take back.
+NativeActorDispatchResult dispatch_native_actor_on_copy(CartridgeRam& copy, std::span<const std::uint8_t> p1_rom,
+    std::span<const std::uint8_t> p2_rom, std::uint32_t actor_a6, const NativeActorHost& host) noexcept;
 NativeActorDispatchResult dispatch_native_actor_in_work_ram(CartridgeRam& ram, std::span<const std::uint8_t> p1_rom,
     std::span<const std::uint8_t> p2_rom, std::uint32_t actor_a6, const NativeActorHost& host) noexcept;
 // A state of the earlier missions has two translations: the first was written with them, the second drafted with those of

@@ -619,7 +619,7 @@ int play(int argc, char** argv) {
         return EXIT_FAILURE;
     }
     const auto limit = std::stoull(argv[4]);
-    struct ScriptEntry { std::uint64_t period; std::uint8_t pad; bool has_start; std::uint8_t start; bool has_pad2; std::uint8_t pad2; };
+    struct ScriptEntry { std::uint64_t period; std::uint8_t pad; bool has_start; std::uint8_t start; bool has_pad2; std::uint8_t pad2; std::array<std::uint8_t, 2> more; };
     std::vector<ScriptEntry> script;
     struct Poke { std::uint64_t period; std::uint32_t address; std::uint8_t value; };
     std::vector<Poke> pokes;
@@ -627,6 +627,7 @@ int play(int argc, char** argv) {
     tools::MemoryBackup backup, card_image;
     runtime::OperatorSettings settings;                                 // "0:difficulty=8" and so on
     std::vector<std::string> mod_ids;                                   // "0:mods=red+hard"
+    bool four_players = false;                                          // "0:four-players=1"
     std::string script_text = argv[5];
     if (script_text.starts_with('@')) {
         std::ifstream script_file(script_text.substr(1));
@@ -645,6 +646,10 @@ int play(int argc, char** argv) {
             const auto parts = split(entry, ':');
             if (parts.size() == 2U && parts[1].find('=') != std::string::npos) {
                 const auto write = split(parts[1], '=');
+                if (write.at(0) == "four-players") {
+                    four_players = true;
+                    continue;
+                }
                 if (write.at(0) == "slowdown") {
                     switches.emplace_back(std::stoull(parts[0]), write.at(1) == "0" ? runtime::Pacing::fixed : runtime::Pacing::original);
                     continue;
@@ -653,13 +658,14 @@ int play(int argc, char** argv) {
                                  static_cast<std::uint8_t>(hex(write.at(1)))});
                 continue;
             }
-            if (parts.size() < 2U || parts.size() > 4U) {
+            if (parts.size() < 2U || parts.size() == 5U || parts.size() > 6U) {
                 std::cerr << "invalid input script entry: " << entry << '\n';
                 return EXIT_FAILURE;
             }
             script.push_back({std::stoull(parts[0]), static_cast<std::uint8_t>(hex(parts[1])), parts.size() >= 3U,
                               parts.size() >= 3U ? static_cast<std::uint8_t>(hex(parts[2])) : std::uint8_t{0},
-                              parts.size() == 4U, parts.size() == 4U ? static_cast<std::uint8_t>(hex(parts[3])) : std::uint8_t{0}});
+                              parts.size() >= 4U, parts.size() >= 4U ? static_cast<std::uint8_t>(hex(parts[3])) : std::uint8_t{0},
+                              parts.size() == 6U ? std::array{static_cast<std::uint8_t>(hex(parts[4])), static_cast<std::uint8_t>(hex(parts[5]))} : std::array<std::uint8_t, 2>{}});
         }
     }
     runtime::ModSet mods;
@@ -669,6 +675,8 @@ int play(int argc, char** argv) {
     session->set_backup(&backup);
     session->set_settings(settings);
     session->set_rules(&mods.rules);
+    auto pair = std::make_unique<runtime::SecondPair>(), plain_pair = std::make_unique<runtime::SecondPair>();
+    if (four_players) session->set_second_pair(pair.get());
     runtime::MemoryCard card(card_image);
     if (card_image.found) session->set_card(&card);
     auto frame = std::make_unique<hal::FrameBuffer>();
@@ -696,6 +704,7 @@ int play(int argc, char** argv) {
         plain->set_backup(&plain_backup);
         plain->set_settings(settings);
         plain->set_rules(plain_rules.get());
+        if (four_players) plain->set_second_pair(plain_pair.get());
         if (card_image.found) plain->set_card(&plain_card);
         if (boot) (void)plain->power_on(power_on);
         else plain->start(*start);
@@ -725,6 +734,7 @@ int play(int argc, char** argv) {
             pads.pads[0] = event.pad;
             if (event.has_start) pads.start_select = event.start;
             if (event.has_pad2) pads.pads[1] = event.pad2;
+            pads.more_pads = event.more;
         }
         for (const auto& [period, wanted] : switches)
             if (period == session->periods()) {

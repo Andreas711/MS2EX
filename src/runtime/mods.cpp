@@ -571,6 +571,27 @@ private:
 
     // --- Sounds ---
 
+    // Such as 12.345. Not every C++ library reads fractions with from_chars yet. Whole numbers of 15 digits are exact in a double, so
+    // that only the division rounds.
+    static double seconds(std::string_view text) {
+        double digits = 0.0, parts = 1.0;
+        std::size_t count = 0U;
+        bool point = false;
+        for (const char letter : text) {
+            if (letter == '.' && !point) {
+                point = true;
+            } else if (letter >= '0' && letter <= '9' && ++count <= 15U) {
+                digits = digits * 10.0 + (letter - '0');
+                if (point) parts *= 10.0;
+            } else {
+                count = 0U;
+                break;
+            }
+        }
+        if (count == 0U || digits / parts >= 3600.0) fail("expected seconds after from");
+        return digits / parts;
+    }
+
     // sound|music REQUEST [volume PERCENT] [once] [loop [from SECONDS]] = "sound.wav"
     void sound(const std::vector<std::string_view>& left, std::string_view right, bool music) {
         const auto request = number(left[1], 0x2000U, "the number of a sound");
@@ -583,9 +604,7 @@ private:
             else if (left[i] == "once") made.loops = false;
             else if (left[i] == "loop") made.loops = true;
             else if (left[i] == "from" && i + 1U < left.size() && left[i - 1U] == "loop") {
-                const auto text = left[++i];
-                const auto [end, code] = std::from_chars(text.data(), text.data() + text.size(), from);
-                if (code != std::errc{} || end != text.data() + text.size() || !(from >= 0.0 && from < 3600.0)) fail("expected seconds after from");
+                from = seconds(left[++i]);
             } else fail("do not understand \"" + std::string(left[i]) + "\"");
         }
         Recording recording;

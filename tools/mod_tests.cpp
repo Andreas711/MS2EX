@@ -1,11 +1,12 @@
-// Unit tests of the mod layer: picture and sound files, rules, the loader and the menu. Synthetic data only: no ROM set.
-// tools/check_mods.py checks the same with the real one.
+// Unit tests of the mod layer: picture and sound files, rules, the loader, the menu and the places of players 3 and 4. Synthetic data only: no ROM set.
+// tools/check_mods.py and tools/check_four_players.py check the same with the real one.
 
 #include "mslug2/runtime/file_storage.h"
 #include "mslug2/runtime/mod_files.h"
 #include "mslug2/runtime/mod_menu.h"
 #include "mslug2/runtime/mod_rules.h"
 #include "mslug2/runtime/mods.h"
+#include "mslug2/runtime/second_pair.h"
 
 #include <algorithm>
 #include <array>
@@ -344,12 +345,144 @@ void test_menu() {
     CHECK((menu.chosen() == std::vector<std::string>{"c", "b"}));
     CHECK(press(hal::kPadUp) == ModMenu::Result::open && press(hal::kPadUp) == ModMenu::Result::open && press(hal::kPadA) == ModMenu::Result::open);
     CHECK((menu.chosen() == std::vector<std::string>{"b"}) && press(hal::kPadB) == ModMenu::Result::apply);
+    // A finger switches the one it points at, and nothing where there is none.
+    menu.open({{.id = "a"}, {.id = "b"}, {.id = "c"}}, {"c"});
+    menu.tap(100, 60);
+    CHECK(menu.step({}) == ModMenu::Result::open && (menu.chosen() == std::vector<std::string>{"c", "b"}));
+    menu.tap(100, 90);
+    menu.tap(5, 60);
+    CHECK(menu.step({}) == ModMenu::Result::open && menu.step({}) == ModMenu::Result::open && (menu.chosen() == std::vector<std::string>{"c", "b"}));
+    // This program's own switches come first. They ask for no restart, and the mods below them are found as before.
+    menu.open({{.id = "a"}, {.id = "b"}}, {"b"}, {{"one", "", false}, {"two", "", true}});
+    CHECK(!menu.is_on(0U) && menu.is_on(1U) && !menu.is_on(2U));
+    CHECK(press(hal::kPadA) == ModMenu::Result::open && menu.is_on(0U) && menu.is_on(1U));
+    CHECK(press(hal::kPadDown) == ModMenu::Result::open && press(hal::kPadA) == ModMenu::Result::open && menu.is_on(0U) && !menu.is_on(1U));
+    CHECK(press(hal::kPadB) == ModMenu::Result::closed && (menu.chosen() == std::vector<std::string>{"b"}) && menu.is_on(0U));
+    menu.open({{.id = "a"}, {.id = "b"}}, {"b"}, {{"one", "", false}, {"two", "", true}});
+    CHECK(press(hal::kPadUp) == ModMenu::Result::open && press(hal::kPadA) == ModMenu::Result::open && menu.chosen().empty() && menu.is_on(1U));
+    menu.tap(100, 74);
+    CHECK(menu.step({}) == ModMenu::Result::open && (menu.chosen() == std::vector<std::string>{"a"}));
+    menu.tap(100, 45);
+    CHECK(menu.step({}) == ModMenu::Result::open && menu.is_on(0U) && press(hal::kPadB) == ModMenu::Result::apply);
+    menu.open({}, {}, {{"one", "", false}});
+    CHECK(press(hal::kPadA) == ModMenu::Result::open && menu.is_on(0U) && press(hal::kPadB) == ModMenu::Result::closed);
+    // One that counts only when the game begins anew does ask for it, but not when it is as before in the end.
+    menu.open({}, {}, {{"one", "", false}, {"two", "", false, true}});
+    CHECK(press(hal::kPadDown) == ModMenu::Result::open && press(hal::kPadA) == ModMenu::Result::open && menu.is_on(1U) && press(hal::kPadB) == ModMenu::Result::apply);
+    menu.open({}, {}, {{"one", "", false}, {"two", "", true, true}});
+    CHECK(press(hal::kPadA) == ModMenu::Result::open && press(hal::kPadDown) == ModMenu::Result::open && press(hal::kPadA) == ModMenu::Result::open);
+    CHECK(press(hal::kPadA) == ModMenu::Result::open && menu.is_on(0U) && menu.is_on(1U) && press(hal::kPadB) == ModMenu::Result::closed);
     // A folder that is gone is switched off by looking.
     menu.open({}, {"gone"});
     CHECK(press(hal::kPadA) == ModMenu::Result::apply && menu.chosen().empty());
 }
 
 }  // namespace
+
+// The object list as at the beginning of a game: the eight fixed actors in a ring, all others free.
+struct Beginning {
+    static constexpr std::uint32_t kFirst = 0x1010A4U, kBytes = 0xA8U, kFixed = 8U, kCount = SecondPair::kActors, kGone = 0x214AU, kDirects = 0x98FE6U;
+    static constexpr std::uint32_t at(std::uint32_t slot) { return kFirst + slot * kBytes; }
+    std::unique_ptr<recomp::CartridgeRam> ram = std::make_unique<recomp::CartridgeRam>();
+    SecondPair pair;
+    BiosCoins coins{};
+    Beginning() {
+        for (std::uint32_t slot = 0U; slot < kCount; ++slot) {
+            const auto next = slot < kFixed ? at((slot + 1U) % kFixed) : slot + 1U < kCount ? at(slot + 1U) : 0U;
+            set(at(slot), slot == 2U || slot == 3U ? kDirects : slot < kFixed ? 0x5000U : kGone);
+            set(at(slot) + 4U, slot < kFixed ? at((slot + kFixed - 1U) % kFixed) : 0U);
+            set(at(slot) + 8U, next);
+        }
+        set(0x105ACCU, at(kFixed));
+        ram->bytes[0x5AD1U] = kCount - kFixed;
+        ram->bytes[0xFDAFU] = ram->bytes[0x88U] = 2U;
+        ram->bytes[0xF003U] = 3U;       // both may join
+        ram->bytes[0xFD82U] = 0x80U;    // a cabinet, with coins
+        pair.reset(nullptr);
+    }
+    void set(std::uint32_t address, std::uint32_t value) {
+        for (std::uint32_t n = 0U; n < 4U; ++n) ram->bytes[(address & 0xFFFFU) + n] = static_cast<std::uint8_t>(value >> (24U - 8U * n));
+    }
+    [[nodiscard]] std::uint32_t get(std::uint32_t address) const {
+        std::uint32_t value = 0U;
+        for (std::uint32_t n = 0U; n < 4U; ++n) value = value << 8U | ram->bytes[(address & 0xFFFFU) + n];
+        return value;
+    }
+    // One period with these Start buttons, and a frame.
+    void run(std::uint8_t start, std::uint8_t pad = 0U) {
+        hal::PadState pads{};
+        pads.start_select = start;
+        pads.more_pads = {pad, 0U};
+        pair.press_start(*ram, coins, pads);
+        pair.begin_frame(*ram, {}, {}, pads, nullptr, 0U);
+    }
+};
+
+void test_second_pair() {
+    constexpr std::uint32_t kStates = 0x10FDB6U, kPads = 0x10651CU;
+    Beginning game;
+    const auto before = game.ram->bytes;
+    game.ram->bytes[0x88U] = 1U;        // no game yet
+    game.run(hal::kStart3);
+    CHECK(!game.pair.state().here && game.pair.player(0U) == 0U);
+    game.ram->bytes[0x88U] = 2U;
+    CHECK(game.ram->bytes == before);
+    // Start for 0 credits does nothing; for one it counts as soon as the pair has its place.
+    game.coins.credits[0] = 0x10U;
+    game.run(0U);
+    CHECK(game.pair.state().here && game.coins.credits[0] == 0x10U && game.pair.variable(kStates) == 0U);
+    game.run(hal::kStart4);
+    CHECK(game.coins.credits[0] == 0x09U && game.pair.variable(kStates) == 0U && game.pair.variable(kStates + 1U) == 1U);
+    game.run(hal::kStart4);             // still held, and then in the game already
+    game.run(0U);
+    game.run(hal::kStart4);
+    CHECK(game.coins.credits[0] == 0x09U);
+    game.ram->bytes[0xF003U] = 2U;      // player 3 may not join now
+    game.run(hal::kStart3);
+    CHECK(game.coins.credits[0] == 0x09U && game.pair.variable(kStates) == 0U);
+    // Every actor of the ring once, forwards and backwards, and the four new ones after the first pair's.
+    std::vector<std::uint32_t> ring;
+    for (std::uint32_t a = Beginning::kFirst; ring.empty() || (a != Beginning::kFirst && ring.size() < 20U); a = game.get(a + 8U)) {
+        CHECK(game.get(game.get(a + 8U) + 4U) == a);
+        ring.push_back(a);
+    }
+    using B = Beginning;
+    const auto& places = game.pair.state().places;
+    CHECK((ring == std::vector<std::uint32_t>{B::at(0U), B::at(1U), B::at(2U), B::at(3U), places[0], places[1], B::at(4U), B::at(5U), B::at(6U), B::at(7U), places[2], places[3]}));
+    CHECK(game.ram->bytes[0x5AD1U] == B::kCount - B::kFixed - 4U && game.get(0x105ACCU) == B::at(12U));
+    CHECK(game.get(places[0]) == B::kDirects && game.get(places[1] + 0x6EU) == places[3] && game.pair.player(1U) == places[3]);
+    // Their controls are read as those of the first two.
+    game.run(0U, hal::kPadA);
+    CHECK(game.pair.variable(kPads + 2U) == hal::kPadA && game.pair.variable(kPads + 3U) == hal::kPadA && game.pair.variable(kPads + 1U) == 0U);
+    game.run(0U, hal::kPadA);
+    CHECK(game.pair.variable(kPads + 1U) == hal::kPadA && game.pair.variable(kPads + 3U) == 0U);
+    // A copy goes on as the original does.
+    SecondPair copy;
+    copy.restore(game.pair.state());
+    auto copy_ram = std::make_unique<recomp::CartridgeRam>(*game.ram);
+    copy.begin_frame(*copy_ram, {}, {}, {}, nullptr, 0U);
+    game.run(0U);
+    CHECK(copy_ram->bytes == game.ram->bytes && copy.state().variables == game.pair.state().variables);
+    game.ram->bytes[0x88U] = 1U;        // the game is over
+    game.run(0U);
+    CHECK(!game.pair.state().here && game.pair.player(1U) == 0U);
+
+    // Who has paid before the game begins is in it at once.
+    Beginning early;
+    early.coins.credits[0] = 2U;
+    early.ram->bytes[0x88U] = 1U;
+    early.run(hal::kStart3);
+    early.run(0U);
+    CHECK(early.coins.credits[0] == 1U && early.pair.state().waiting == 1U);
+    early.ram->bytes[0x88U] = 2U;
+    early.run(0U);
+    CHECK(early.pair.state().here && early.pair.variable(kStates) == 1U && early.pair.variable(kStates + 1U) == 0U);
+    // Not with too few free places.
+    Beginning full;
+    full.ram->bytes[0x5AD1U] = 47U;
+    full.run(0U);
+    CHECK(!full.pair.state().here);
+}
 
 int main() {
     test_png();
@@ -359,6 +492,7 @@ int main() {
     test_loader();
     test_pictures();
     test_menu();
+    test_second_pair();
     if (failures != 0) return EXIT_FAILURE;
     std::cout << "mod tests passed\n";
     return EXIT_SUCCESS;

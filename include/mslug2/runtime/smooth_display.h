@@ -132,6 +132,7 @@ private:
     GameSession& session_;
     GameSession ahead_;
     std::unique_ptr<ModRules> ahead_rules_;
+    std::unique_ptr<SecondPair> ahead_pair_;        // if the session has one
     std::unique_ptr<SessionSnapshot> snapshot_;
     std::unique_ptr<hal::FrameBuffer> unused_;
     Actors actors_{};

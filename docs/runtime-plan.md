@@ -74,7 +74,7 @@ built. This plan makes the whole-frame runner the backbone. From M1 onward, prog
    | -> pixels    | bits         | mixer        | logic pacing  | tile cache  |
    +------+-------+------+-------+------+-------+-------+-------+------+------+
           |              |              |               |              |
-      backends: SDL3 (Windows / Linux / macOS)  ->  RP2350 (Pico 2)  ->  others
+      backends: SDL3 (Windows / Linux / Android)  ->  RP2350 (Pico 2)  ->  others
 ```
 
 - **Game core.** The translated routines, run in place on work RAM.
@@ -261,7 +261,7 @@ built. This plan makes the whole-frame runner the backbone. From M1 onward, prog
     first picture is exact; in the seventh one line is off.
   - **Timing**: `GameSession::set_pacing` chooses between a fixed two-VBlank cadence (30 Hz logic, no slowdown; the
     default of the class and of the probes, on which the older checks rely) and the original's pacing (the default of
-    `MSlug2`; `--no-slowdown` or key F3 turns it off). It can change at any time: a frame that is held back is shown first.
+    `MSlug2`; `--no-slowdown`, key F3 or the menu turns it off). It can change at any time: a frame that is held back is shown first.
 
 ### Original pacing (2026-12-25, counted since 2026-12-27)
 

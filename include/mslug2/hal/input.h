@@ -21,10 +21,14 @@ inline constexpr std::uint8_t kSelect1 = 0x02U;
 inline constexpr std::uint8_t kStart2 = 0x04U;
 inline constexpr std::uint8_t kSelect2 = 0x08U;
 inline constexpr std::uint8_t kCoin1 = 0x10U;   // the coin slot, not a pad button
+inline constexpr std::uint8_t kStart3 = 0x20U;  // the game never sees these two: a mod for four players reads them
+inline constexpr std::uint8_t kStart4 = 0x40U;
 
 struct PadState {
     std::array<std::uint8_t, 2> pads{};   // players 1 and 2
     std::uint8_t start_select = 0U;
+    std::array<std::uint8_t, 2> more_pads{};    // players 3 and 4, of that mod
+    friend bool operator==(const PadState&, const PadState&) = default;
 };
 
 // A stick is never left and right at once, but keys are. Metal Slug 2 does not expect it: the walk of a player who is a mummy (P1 0x09334A)

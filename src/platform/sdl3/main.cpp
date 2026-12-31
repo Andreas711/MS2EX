@@ -1,11 +1,13 @@
 // MSlug2: plays the game natively from cartridge power-on, with sound. Runs that end by themselves are silent.
 //
-// Keyboard: arrows move, Z shoots (A), X jumps (B), C throws a grenade (C), V is D, Enter is start, 5 inserts a coin.
-// Backspace is select. F4 shows the mods, F5 restarts, F7 turns the smooth display on and off, F8 is for a game over the network,
-// F9 turns the wide picture on and off, F11 toggles full screen, M turns the sound off and on, Escape quits. Gamepads: first
-// player 1, then player 2; Back inserts a coin.
+// The keyboard at first (PlayerOptions, which the menu changes): arrows move, Z shoots (A), X jumps (B), C throws a grenade (C), V is D,
+// Enter is start, 5 inserts a coin, Backspace is select. Escape opens the menu, which has everything. F2 is for the missions, F3 for the
+// slowdown, F4 for mods, F5 restarts, F6 saves a report, F7 is for the smooth display, F8 for a game over the network, F9 for the wide
+// picture, F11 for full screen, M for the sound. Gamepads: first player 1, then player 2; Back inserts a coin. On Android, and with
+// --touch, there are controls on the screen.
 
 #include "mslug2/runtime/file_storage.h"
+#include "mslug2/runtime/game_menu.h"
 #include "mslug2/runtime/game_session.h"
 #include "mslug2/runtime/host_text.h"
 #include "mslug2/runtime/memory_card.h"
@@ -14,8 +16,10 @@
 #include "mslug2/runtime/online_game.h"
 #include "mslug2/runtime/online_menu.h"
 #include "mslug2/runtime/operator_settings.h"
+#include "mslug2/runtime/player_options.h"
 #include "mslug2/runtime/session_machine.h"
 #include "mslug2/runtime/smooth_screen.h"
+#include "phone.h"
 #include "sdl_platform.h"
 #include "udp_link.h"
 #include "workers.h"
@@ -36,6 +40,9 @@
 #include <string_view>
 #include <vector>
 
+#ifdef __ANDROID__
+#include <SDL3/SDL_main.h>
+#endif
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -51,36 +58,36 @@ struct Options {
     std::filesystem::path diagnostics;
     bool roms_explicit = false;
     std::string screenshot;        // written on exit
-    int scale = 3;
     int periods = 0;               // exit after this many display periods; 0 = run until closed
     int capture_at = 0;            // automated diagnostic capture at this display period
     bool unpaced = false;          // automated diagnostics only
-    mslug2::runtime::PowerOn start = mslug2::runtime::PowerOn::machine;
-    bool start_explicit = false;
     bool host = false;             // a game over the network, as player 1
-    std::string host_at, join, friend_at;
-    int delay = 0;                 // periods until a press counts online; 0: by itself
+    std::string host_at, join;
     std::string record;            // the controls, written as they are used: for a fault that leaves no capture
     int random_pads = 0;           // seed of a player that presses anything, for automated tests
-    bool silent = false;           // no sound device
-    bool slowdown = true;          // take as long as the original over busy frames
-    bool smooth = false, smooth_explicit = false;   // pictures between the game's own
-    bool wide = false, wide_explicit = false;       // more to see on both sides
-    int rate = 0;                  // pictures per second with the smooth display; 0: the screen's
-    int volume = 100;              // percent
-    std::filesystem::path save;    // the high scores' file
-    bool save_explicit = false, no_save = false;
-    std::filesystem::path card;    // the memory card in the slot; empty: none
-    mslug2::runtime::OperatorSettings settings;    // the arcade operator's
-    std::filesystem::path mods_dir;
     std::vector<std::string> mods;                 // --mods; otherwise the ones chosen in the menu last time
     bool mods_explicit = false;
+    mslug2::runtime::PlayerOptions chosen;         // everything that the menu can change as well
     // Automated runs never open a sound device.
     bool automated() const { return unpaced || periods != 0 || capture_at != 0; }
-    bool audible() const { return !silent && !automated(); }
     // Nor do they touch the player's high scores, unless --save names a file.
-    bool saves() const { return !no_save && (save_explicit || !automated()); }
+    bool saves() const { return chosen.is_on("scores") && (!chosen.get("save").empty() || !automated()); }
 };
+
+std::filesystem::path to_path(std::string_view text) { return std::u8string(text.begin(), text.end()); }
+
+mslug2::runtime::OperatorSettings operator_settings(const mslug2::runtime::PlayerOptions& chosen) {
+    mslug2::runtime::OperatorSettings settings;
+    for (const auto& entry : mslug2::runtime::PlayerOptions::entries())
+        if (mslug2::runtime::OperatorSettings::knows(entry.name) && chosen.has(entry.name)) (void)settings.set(entry.name, chosen.get(entry.name));
+    return settings;
+}
+
+mslug2::runtime::PowerOn first_scene(const mslug2::runtime::PlayerOptions& chosen) {
+    using mslug2::runtime::PowerOn;
+    const auto start = chosen.get("start");
+    return start == "missions" ? PowerOn::mission_menu : start == "attract" ? PowerOn::attract : PowerOn::machine;
+}
 
 struct InputEvent {
     std::uint64_t period;
@@ -139,20 +146,23 @@ struct OnlinePlay {
     mslug2::runtime::SessionMachine machine;
     mslug2::runtime::OnlineGame game;
     std::uint64_t knocked_ns = 0U;
-    bool begun = false, told_left = false, told_drifted = false;
+    bool hosted = false, begun = false, told_left = false, told_drifted = false;
 };
 
 std::vector<std::string> refusal_text(mslug2::runtime::OnlineGame::Refusal refusal) {
     using Refusal = mslug2::runtime::OnlineGame::Refusal;
     if (refusal == Refusal::other_version) return {"THE OTHER MACHINE HAS ANOTHER", "VERSION OF THIS PROGRAM."};
-    if (refusal == Refusal::other_game) return {"THE OTHER MACHINE HAS OTHER", "MODS OR ANOTHER ROM SET.", "", "BOTH NEED THE SAME (KEY F4)."};
+    if (refusal == Refusal::other_game) return {"THE OTHER MACHINE HAS OTHER", "MODS OR ANOTHER ROM SET.", "", "BOTH NEED THE SAME."};
     return {"NOBODY ANSWERS THERE.", "", "IS THE ADDRESS RIGHT, AND DOES", "THE HOST WAIT FOR A PLAYER?", "", "A FIREWALL MAY BE IN THE WAY.", "TRY IT WITH YOU AS THE HOST."};
 }
 
 // Diagnostics record inputs from power-on under build/.
 void write_input(std::ostream& out, const InputEvent& event) {
     out << std::dec << event.period << ':' << std::hex << static_cast<unsigned>(event.input.pads[0]) << ':'
-        << static_cast<unsigned>(event.input.start_select) << ':' << static_cast<unsigned>(event.input.pads[1]) << std::dec;
+        << static_cast<unsigned>(event.input.start_select) << ':' << static_cast<unsigned>(event.input.pads[1]);
+    const auto& more = event.input.more_pads;
+    if ((more[0] | more[1]) != 0U) out << ':' << static_cast<unsigned>(more[0]) << ':' << static_cast<unsigned>(more[1]);
+    out << std::dec;
 }
 
 bool save_diagnostics(const std::filesystem::path& directory, const std::string& stem, const std::string& message,
@@ -209,7 +219,20 @@ void write_choice(const std::filesystem::path& path, const std::vector<std::stri
 // Presses anything, and Start and a coin now and then.
 class RandomPlayer {
 public:
-    explicit RandomPlayer(int seed) : random_(static_cast<unsigned>(seed)) {}
+    explicit RandomPlayer(int seed) : random_(static_cast<unsigned>(seed)), more_(static_cast<unsigned>(seed) + 1U) {}
+    // Players 3 and 4 as well; the others press the same as without them.
+    mslug2::hal::PadState read_four() {
+        auto pads = read();
+        if (more_left_-- == 0U) {
+            more_left_ = 2U + more_() % 14U;
+            for (auto& pad : more_pads_) pad = mslug2::hal::without_opposites(static_cast<std::uint8_t>(more_() & more_()));
+            const auto other = more_() % 16U;
+            more_start_ = other < 3U ? mslug2::hal::kStart3 : other < 6U ? mslug2::hal::kStart4 : std::uint8_t{0U};
+        }
+        pads.more_pads = more_pads_;
+        pads.start_select |= more_start_;
+        return pads;
+    }
     mslug2::hal::PadState read() {
         if (left_-- == 0U) {
             left_ = 2U + random_() % 14U;
@@ -221,9 +244,11 @@ public:
     }
 
 private:
-    std::mt19937 random_;
+    std::mt19937 random_, more_;
     mslug2::hal::PadState pads_{};
-    unsigned left_ = 0U;
+    std::array<std::uint8_t, 2> more_pads_{};
+    std::uint8_t more_start_ = 0U;
+    unsigned left_ = 0U, more_left_ = 0U;
 };
 
 // The host's address that was typed last time.
@@ -239,34 +264,48 @@ void write_line(const std::filesystem::path& path, const std::string& line) {
     std::ofstream(path, std::ios::trunc) << line << '\n';
 }
 
-// What of the display was on last time: "smooth", "wide", both, or "original".
-bool read_display(const std::filesystem::path& path, std::string_view what) {
-    std::ifstream file(path);
-    for (std::string word; file >> word;) if (word == what) return true;
-    return false;
+// What was chosen before, in the folder `home`.
+mslug2::runtime::PlayerOptions read_options(const std::filesystem::path& home) {
+    mslug2::runtime::PlayerOptions kept;
+    if (std::ifstream file(home / "save/options.txt"); file) {
+        kept.read(file);
+        return kept;
+    }
+    // Version 0.2 kept only this: "smooth", "wide", both, or "original".
+    std::ifstream file(home / "save/display.txt");
+    for (std::string word; file >> word;)
+        if (word == "smooth" || word == "wide") kept.set_on(word, true);
+    return kept;
 }
-void write_display(const std::filesystem::path& path, bool smooth, bool wide) {
+void write_options(const std::filesystem::path& home, const mslug2::runtime::PlayerOptions& kept) {
     std::error_code error;
-    std::filesystem::create_directories(path.parent_path(), error);
-    std::ofstream file(path, std::ios::trunc);
-    file << (smooth && wide ? "smooth wide" : smooth ? "smooth" : wide ? "wide" : "original") << '\n';
+    std::filesystem::create_directories(home / "save", error);
+    std::ofstream file(home / "save/options.txt", std::ios::trunc);
+    kept.write(file);
+    if (!file.flush()) std::cerr << "MSlug2: could not keep the options in " << home / "save" << '\n';
 }
 
 constexpr const char* kUsage =
     "usage: MSlug2 [--roms PLACE] [--scale N] [--periods N] [--screenshot FILE.bmp] [--missions] [--attract] [--unpaced]\n"
-    "              [--volume N] [--silent] [--no-slowdown] [--smooth | --no-smooth] [--rate N] [--wide | --no-wide]\n"
+    "              [--volume N] [--silent] [--slowdown | --no-slowdown] [--smooth | --no-smooth] [--rate N] [--wide | --no-wide]\n"
+    "              [--full-screen] [--touch] [--four-players] [--first-gamepad 1|2]\n"
     "              [--save FILE] [--no-save] [--card FILE] [--host [PORT] | --join ADDRESS] [--friend ADDRESS] [--delay N]\n"
     "              [--mods NAME,NAME | --no-mods] [--mods-dir DIR]\n"
     "              [--lives N] [--difficulty N] [--continues on|off] [--play-time N] [--blood on|off] [--demo-sound on|off]\n"
     "              [--how-to-play on|off] [--show none|level|credits|both] [--language NAME]\n"
+    "The menu in the game (Escape) has all of these but the tests, and the keys. What it changes is kept; what is given here counts once.\n"
     "  --roms PLACE      the ROM set: mslug2.zip, or a folder with it or with the files of tools/extract_rom.py\n"
     "                    (default ROM/extracted or ROM/mslug2.zip, here, beside the program or above it)\n"
     "  --volume N        sound volume in percent, 0 to 100 (default 100; M turns the sound off and on)\n"
     "  --silent          open no sound device\n"
     "  --no-slowdown     steady speed even where the original slowed down (key F3 switches during play)\n"
+    "  --slowdown        slow down where the original did (the default until F3 is pressed)\n"
     "  --smooth          show movement at the screen's rate, 240 Hz for example, instead of the game's 30 pictures per second\n"
     "                    (key F7 switches during play; the game itself stays the same, see docs/smooth-display.md)\n"
     "  --no-smooth       every picture exactly as the original shows it (the default until F7 is pressed)\n"
+    "  --touch           controls on the screen for fingers or the mouse, and a menu for what the function keys do\n"
+    "  --scale N         the window's size, in times 320x224 (default 3)\n"
+    "  --full-screen     fill the screen (key F11)\n"
     "  --rate N          pictures per second with --smooth, 30 to 1000 (default: the screen's)\n"
     "  --wide            fill the window, with up to 448 pixels on a line instead of 320 (key F9 switches during play; the game\n"
     "                    itself stays the same, see docs/widescreen.md)\n"
@@ -277,6 +316,8 @@ constexpr const char* kUsage =
     "  --mods A,B        play with these mods, whatever the menu says (key F4 shows the menu; see docs/modding.md)\n"
     "  --no-mods         play the original game\n"
     "  --mods-dir DIR    where the mods are (default mods beside the ROM directory)\n"
+    "  --four-players    players 3 and 4 can join with their Start button: a mod, see docs/modding.md\n"
+    "  --first-gamepad N whose the gamepad is that was connected first: player 1's or 2's (default 1)\n"
     "  --host [PORT]     wait for a second player over the network, on UDP port 7845 or another one (key F8 shows a menu)\n"
     "  --join ADDRESS    be the second player of the machine at this address: 192.168.1.20 or name:7845 (docs/online.md)\n"
     "  --friend ADDRESS  with --host: the second player's address, which can save setting up a router\n"
@@ -303,57 +344,48 @@ constexpr const char* kUsage =
     "  --unpaced         run without frame pacing and sound (for diagnostics)\n";
 
 bool parse_options(int argc, char** argv, Options& options) {
+    using mslug2::runtime::PlayerOptions;
+    auto& chosen = options.chosen;
     for (int i = 1; i < argc; ++i) {
         const std::string_view name = argv[i];
-        if (name == "--unpaced") { options.unpaced = true; continue; }
-        if (name == "--missions") { options.start = mslug2::runtime::PowerOn::mission_menu; options.start_explicit = true; continue; }
-        if (name == "--attract") { options.start = mslug2::runtime::PowerOn::attract; options.start_explicit = true; continue; }
-        if (name == "--silent") { options.silent = true; continue; }
-        if (name == "--no-slowdown") { options.slowdown = false; continue; }
-        if (name == "--smooth" || name == "--no-smooth") { options.smooth = name == "--smooth"; options.smooth_explicit = true; continue; }
-        if (name == "--wide" || name == "--no-wide") { options.wide = name == "--wide"; options.wide_explicit = true; continue; }
-        if (name == "--no-save") { options.no_save = true; continue; }
-        if (name == "--no-mods") { options.mods.clear(); options.mods_explicit = true; continue; }
+        if (!name.starts_with("--")) return false;
+        const auto bare = name.substr(2U);
         const bool last = i + 1 >= argc || std::string_view(argv[i + 1]).starts_with("--");
-        if (const auto setting = name.substr(std::min<std::size_t>(name.size(), 2U));
-            name.starts_with("--") && mslug2::runtime::OperatorSettings::knows(setting)) {
-            // "--blood" alone means on.
-            if (last && !mslug2::runtime::OperatorSettings::is_switch(setting)) return false;
-            if (!options.settings.set(setting, last ? "on" : argv[++i])) {
-                std::cerr << "MSlug2: " << name << " does not take \"" << argv[i] << "\"\n";
-                return false;
-            }
-            continue;
-        }
+        if (name == "--unpaced") { options.unpaced = true; continue; }
+        if (name == "--missions" || name == "--attract") { (void)chosen.set("start", bare); continue; }
+        if (name == "--silent") { chosen.set_on("sound", false); continue; }
+        if (name == "--no-save") { chosen.set_on("scores", false); continue; }
+        if (name == "--no-mods") { options.mods.clear(); options.mods_explicit = true; continue; }
         if (name == "--host") {
             options.host = true;
             if (!last) options.host_at = argv[++i];
             continue;
         }
-        if (i + 1 >= argc) return false;
+        const auto is_switch = [](const PlayerOptions::Entry* entry) { return entry != nullptr && entry->choices.size() == 2U && entry->choices[0] == "off"; };
+        if (bare.starts_with("no-") && is_switch(PlayerOptions::find(bare.substr(3U)))) { chosen.set_on(bare.substr(3U), false); continue; }
+        const auto* const entry = PlayerOptions::find(bare);
+        if (last && is_switch(entry) && name != "--card") { chosen.set_on(bare, true); continue; }      // "--blood" alone means on
+        if (last) return false;
         const std::string value = argv[++i];
         const auto number = [&](int& out, int low, int high) {
             const auto [end, code] = std::from_chars(value.data(), value.data() + value.size(), out);
             return code == std::errc{} && end == value.data() + value.size() && out >= low && out <= high;
         };
-        if (name == "--roms") { options.roms = value; options.roms_explicit = true; }
+        if (name == "--roms") { options.roms = value; options.roms_explicit = true; (void)chosen.set("roms", value); }
         else if (name == "--diagnostics-dir") options.diagnostics = value;
-        else if (name == "--save") { options.save = value; options.save_explicit = true; }
-        else if (name == "--card") options.card = value;
+        else if (name == "--card") { chosen.set_on("card", true); (void)chosen.set("card-file", value); }
         else if (name == "--mods") { options.mods = mslug2::runtime::split_mod_list(value); options.mods_explicit = true; }
-        else if (name == "--mods-dir") options.mods_dir = value;
         else if (name == "--screenshot") options.screenshot = value;
-        else if (name == "--scale") { if (!number(options.scale, 1, 16)) return false; }
         else if (name == "--join") options.join = value;
-        else if (name == "--friend") options.friend_at = value;
-        else if (name == "--delay") { if (!number(options.delay, 1, 10)) return false; }
         else if (name == "--record") options.record = value;
         else if (name == "--random-pads") { if (!number(options.random_pads, 1, 1000000)) return false; }
-        else if (name == "--rate") { if (!number(options.rate, 30, 1000)) return false; }
-        else if (name == "--volume") { if (!number(options.volume, 0, 100)) return false; }
         else if (name == "--periods") { if (!number(options.periods, 1, 1 << 30)) return false; }
         else if (name == "--capture-at") { if (!number(options.capture_at, 1, 1 << 30)) return false; }
-        else return false;
+        else if (entry == nullptr) return false;
+        else if (!chosen.set(bare, value)) {
+            std::cerr << "MSlug2: " << name << " does not take \"" << value << "\"\n";
+            return false;
+        }
     }
     return !options.host || options.join.empty();
 }
@@ -362,6 +394,14 @@ bool parse_options(int argc, char** argv, Options& options) {
 // that a build can be started from anywhere. Explicit paths stay as they are.
 void locate_game(Options& options) {
     if (options.roms_explicit) return;
+#ifdef __ANDROID__
+    options.home = mslug2::platform::phone_folder();
+    mslug2::platform::unpack_mods(options.home / "mods");
+    std::error_code none;
+    const auto roms = options.home / "ROM";
+    if (std::filesystem::is_regular_file(roms / "mslug2.zip", none) || (!options.automated() && mslug2::platform::choose_game(roms))) options.roms = roms / "mslug2.zip";
+    return;
+#endif
     const auto found = [&](const std::filesystem::path& home, bool archive_alone) {
         std::error_code error;
         const auto is_file = [&](const char* name) { return std::filesystem::is_regular_file(home / name, error); };
@@ -399,6 +439,9 @@ void leave_own_console() {
 
 int main(int argc, char** argv) {
     using namespace mslug2;
+#ifdef __ANDROID__
+    platform::write_to_log();
+#endif
     Options options;
     if (!parse_options(argc, argv, options)) {
         std::cerr << kUsage;
@@ -406,6 +449,20 @@ int main(int argc, char** argv) {
     }
     leave_own_console();
     locate_game(options);
+    // The place that was chosen in the menu, unless it is gone.
+    const auto use_chosen_game = [&options](const std::filesystem::path& home) {
+        std::error_code error;
+        const auto place = to_path(read_options(home).get("roms"));
+        if (options.roms_explicit || options.automated() || place.empty() || !std::filesystem::exists(place, error)) return false;
+        options.roms = place;
+        options.home = home;
+        return true;
+    };
+    if (!options.roms.empty()) (void)use_chosen_game(options.home);
+    else if (!use_chosen_game({})) (void)use_chosen_game(options.program);
+#ifdef __ANDROID__
+    if (options.roms.empty() && !options.automated()) return EXIT_SUCCESS;      // the player did not want to choose one
+#endif
     if (options.roms.empty()) {
         report_failure(options, "Metal Slug 2 was not found. MS2EX needs your own copy of the game.\n\nPut mslug2.zip (NGM-2410) into this folder:\n" +
                                     runtime::shown((options.program / "ROM").make_preferred()));
@@ -413,12 +470,26 @@ int main(int argc, char** argv) {
     }
     const auto build_dir = options.home / "build";
     const auto save_dir = build_dir.parent_path() / "save";
-    if (options.mods_dir.empty()) {
-        std::error_code error;
-        options.mods_dir = build_dir.parent_path() / "mods";
-        const auto beside_roms = std::filesystem::absolute(options.roms, error).lexically_normal().parent_path().parent_path() / "mods";
-        if (!std::filesystem::is_directory(options.mods_dir, error) && std::filesystem::is_directory(beside_roms, error)) options.mods_dir = beside_roms;
+    // What the menu changed before counts for play only, never for automated runs, and the command line counts more.
+    auto& chosen = options.chosen;
+    runtime::PlayerOptions kept;
+    if (!options.automated()) kept = read_options(options.home);
+    {
+        const auto given = chosen;
+        chosen = kept;
+        chosen.add(given);
     }
+#ifdef __ANDROID__
+    chosen.set_on("touch", true);
+#endif
+    const bool touch = chosen.is_on("touch");
+    const auto mods_dir = [&]() -> std::filesystem::path {
+        if (!chosen.get("mods-dir").empty()) return to_path(chosen.get("mods-dir"));
+        std::error_code error;
+        const auto usual = build_dir.parent_path() / "mods";
+        const auto beside_roms = std::filesystem::absolute(options.roms, error).lexically_normal().parent_path().parent_path() / "mods";
+        return !std::filesystem::is_directory(usual, error) && std::filesystem::is_directory(beside_roms, error) ? beside_roms : usual;
+    };
     const bool default_diagnostics = options.diagnostics.empty();
     if (default_diagnostics) options.diagnostics = build_dir;
     std::error_code path_error;
@@ -432,7 +503,7 @@ int main(int argc, char** argv) {
     }
     runtime::FileStorage storage;
     runtime::ModSet mods;
-    std::string title, mod_problem;
+    std::string mod_problem;
     // Loads the ROM set afresh and changes it as these mods want. A mod with a mistake is left out and reported.
     const auto load_game = [&](const std::vector<std::string>& ids) {
         std::string error;
@@ -440,52 +511,92 @@ int main(int argc, char** argv) {
             report_failure(options, "Metal Slug 2 could not be loaded: " + error + '.');
             return false;
         }
-        const bool good = runtime::load_mods(storage.data(), options.mods_dir, ids, mods);
+        const bool good = runtime::load_mods(storage.data(), mods_dir(), ids, mods);
         for (const auto& message : mods.messages) std::cerr << "MSlug2: " << message << '\n';
         mod_problem = good ? "" : mods.messages.front();
         storage.set_replacement_sounds(mods.sounds);
-        title = "MS2EX - 5: coin, Enter: start, F2: mission menu, F3: slowdown, F4: mods, F7: smooth, F8: online, F9: wide";
-        if (!mods.active.empty()) title += " - with " + mods.names();
         return good || !options.automated();
     };
-    // The menu's choice counts for play only, never for automated runs.
     if (!options.mods_explicit && !options.automated()) options.mods = read_choice(save_dir / "mods.txt");
-    if (!options.smooth_explicit && !options.automated()) options.smooth = read_display(save_dir / "display.txt", "smooth");
-    if (!options.wide_explicit && !options.automated()) options.wide = read_display(save_dir / "display.txt", "wide");
     if (!load_game(options.mods)) return EXIT_FAILURE;
     platform::SdlPlatform platform;
-    if (!platform.open(title, options.scale)) {
+    if (!platform.open("MS2EX", chosen.number("scale"), touch)) {
         report_failure(options, "No window could be opened: " + platform.error());
         return EXIT_FAILURE;
     }
 
-    const float volume = static_cast<float>(options.volume) / 100.0F;
-    if (options.audible() && !platform.open_audio(volume))
-        std::cerr << "MSlug2: no sound device, playing silently: " << platform.error() << '\n';
-    bool muted = false;
+    platform.set_keys(chosen);
+    if (chosen.is_on("full-screen")) platform.set_full_screen(true);
+    // What a key does now, for the texts on the screen.
+    using Action = runtime::PlayerOptions::Action;
+    const auto key = [&](Action action) { return chosen.code(action) == runtime::PlayerOptions::kNone ? std::string("(no key)") : platform.code_name(false, chosen.code(action)); };
 
-    std::optional<RecordedBackup> backup;
-    RecordedBackup card_file(options.card, RecordedBackup::Format::plain, "memory card");
-    const auto session = std::make_unique<runtime::GameSession>(storage);
-    // Scores made with mods stay apart from the others.
-    const auto use_mods = [&] {
-        session->set_rules(&mods.rules);
-        if (!options.saves()) return;
-        const auto file = options.save_explicit ? options.save : save_dir / (mods.active.empty() ? "mslug2.sav" : "mslug2_mods.sav");
-        session->set_backup(&backup.emplace(file, RecordedBackup::Format::checked, "high scores"));
-    };
-    use_mods();
-    std::optional<runtime::MemoryCard> card;
-    if (!options.card.empty()) {
-        std::error_code no_file;
-        const auto size = std::filesystem::file_size(options.card, no_file);
-        if (!no_file && size != runtime::MemoryCard::kBytes) {
-            std::cerr << "MSlug2: " << runtime::shown(options.card) << " is not a memory card of 2048 bytes\n";
-            return EXIT_FAILURE;
+    bool has_sound = false;
+    const auto use_sound = [&] {
+        const float volume = chosen.is_on("sound") ? static_cast<float>(chosen.number("volume")) / 100.0F : 0.0F;
+        if (!has_sound && chosen.is_on("sound") && !options.automated()) {
+            has_sound = platform.open_audio(volume);
+            if (!has_sound) std::cerr << "MSlug2: no sound device, playing silently: " << platform.error() << '\n';
         }
-        session->set_card(&card.emplace(card_file));
+        platform.set_volume(volume);
+    };
+    use_sound();
+
+    const auto four = std::make_unique<runtime::SecondPair>();      // must outlive the session
+    const auto session = std::make_unique<runtime::GameSession>(storage);
+    // What the next game begins with: scores, card and the operator's settings. False, with a reason, if the card's file is none.
+    std::filesystem::path backup_path, card_path;
+    std::optional<RecordedBackup> backup, card_file;
+    std::optional<runtime::MemoryCard> card;
+    runtime::OperatorSettings settings;
+    std::string card_problem;
+    const auto use_choices = [&] {
+        session->set_rules(&mods.rules);
+        session->set_second_pair(chosen.is_on("four-players") ? four.get() : nullptr);
+        settings = operator_settings(chosen);
+        session->set_settings(settings);
+        session->set_backup(nullptr);
+        if (options.saves()) {
+            // Scores made with mods stay apart from the others.
+            const auto file = !chosen.get("save").empty() ? to_path(chosen.get("save")) : save_dir / (mods.active.empty() && session->second_pair() == nullptr ? "mslug2.sav" : "mslug2_mods.sav");
+            if (!backup || file != backup_path) backup.emplace(backup_path = file, RecordedBackup::Format::checked, "high scores");
+            session->set_backup(&*backup);
+        } else {
+            backup.reset();
+        }
+        session->set_card(nullptr);
+        card_problem.clear();
+        const auto file = !chosen.is_on("card") ? std::filesystem::path{} : !chosen.get("card-file").empty() ? to_path(chosen.get("card-file")) : save_dir / "card.neo";
+        std::error_code no_file;
+        const auto size = std::filesystem::file_size(file, no_file);
+        if (!file.empty() && !no_file && size != runtime::MemoryCard::kBytes) card_problem = runtime::shown(file) + " is not a memory card of 2048 bytes";
+        if (file.empty() || !card_problem.empty()) {
+            card.reset();
+            card_file.reset();
+            return;
+        }
+        if (!card || file != card_path) {
+            card.reset();
+            card.emplace(card_file.emplace(card_path = file, RecordedBackup::Format::plain, "memory card"));
+        } else {
+            card_file->begin();
+        }
+        session->set_card(&*card);
+    };
+    use_choices();
+    if (!card_problem.empty()) {
+        std::cerr << "MSlug2: " << card_problem << '\n';
+        if (options.automated()) return EXIT_FAILURE;
     }
-    session->set_settings(options.settings);
+    const auto use_keys = [&] {
+        platform.set_keys(chosen);
+        const bool arrows = std::ranges::all_of(std::array{Action::up, Action::down, Action::left, Action::right},
+                                                [&](Action action) { return chosen.code(action) == runtime::PlayerOptions::bindings()[static_cast<std::size_t>(action)].usual; });
+        auto words = (arrows ? "ARROWS CHOOSE  " : "") + key(Action::shoot) + " START  " + key(Action::jump) + " BACK";
+        if (words.size() > 31U) words = "SHOOT STARTS    JUMP GOES BACK";
+        session->set_menu_words(touch ? "STICK CHOOSES    SHOOT STARTS" : words);
+    };
+    use_keys();
     // What a replay of this session needs to begin with.
     std::unique_ptr<OnlinePlay> online;
     const auto playing_online = [&] { return online && online->begun; };
@@ -497,39 +608,67 @@ int main(int argc, char** argv) {
             return entries;
         }
         if (backup) entries = backup->script_entry("save");
-        if (card) entries += (entries.empty() ? "" : ",") + card_file.script_entry("card");
-        if (const auto made = options.settings.script_entries(); !made.empty()) entries += (entries.empty() ? "" : ",") + made;
+        if (card) entries += (entries.empty() ? "" : ",") + card_file->script_entry("card");
+        if (const auto made = settings.script_entries(); !made.empty()) entries += (entries.empty() ? "" : ",") + made;
         if (!mods.active.empty()) entries += (entries.empty() ? "" : ",") + ("0:mods=" + mods.names());
+        if (session->second_pair() != nullptr) entries += (entries.empty() ? "" : ",") + std::string("0:four-players=1");
         return entries;
     };
+    const auto mod_names = [&] { return mods.names() + (session->second_pair() == nullptr ? "" : mods.active.empty() ? "four players" : " and four players"); };
     const auto frame = std::make_unique<hal::FrameBuffer>();
-    bool slowdown = options.slowdown, slowdown_at_start = slowdown;
+    bool slowdown = chosen.is_on("slowdown"), slowdown_at_start = slowdown;
     std::vector<SlowdownEvent> switches;
     session->set_pacing(slowdown ? runtime::Pacing::original : runtime::Pacing::fixed);
-    auto start = options.start;
+    auto start = first_scene(chosen);
     if (!session->power_on(start)) { std::cerr << "MSlug2: cartridge boot failed\n"; return EXIT_FAILURE; }
     hal::FramePacer pacer;
     // The smooth or wide display, made anew for each choice of mods.
     std::optional<platform::Workers> workers;
     std::optional<runtime::SmoothScreen> screen;
     std::unique_ptr<runtime::SmoothDisplay> smooth;     // too large for the stack
+    struct {
+        bool smooth = false, wide = false;
+        int rate = 0;           // pictures per second at most; 0: the screen's
+    } display;
     const auto use_display = [&] {
+        display = {chosen.is_on("smooth"), chosen.is_on("wide"), chosen.number("rate")};
+#ifdef __ANDROID__
+        platform::want_fast_screen(display.smooth);
+#endif
         smooth.reset();
         screen.reset();
-        platform.fill_window(options.wide);
-        if (!options.smooth && !options.wide) return;
+        platform.fill_window(display.wide);
+        if (!display.smooth && !display.wide) return;
         if (!workers) workers.emplace(4U);
-        smooth = std::make_unique<runtime::SmoothDisplay>(*session, storage, &mods.rules, runtime::SmoothDisplay::Options{options.smooth, options.wide});
-        screen.emplace(platform, platform, options.rate, [&workers](int parts, const std::function<void(int)>& part) { workers->run(parts, part); }, options.smooth);
+        smooth = std::make_unique<runtime::SmoothDisplay>(*session, storage, &mods.rules, runtime::SmoothDisplay::Options{display.smooth, display.wide});
+        screen.emplace(platform, platform, display.rate, [&workers](int parts, const std::function<void(int)>& part) { workers->run(parts, part); }, display.smooth);
     };
     use_display();
-    if (options.wide) platform.fit_window(smooth->width());
+    if (display.wide) platform.fit_window(smooth->width());
     // `frame` is the exact picture that the last period showed.
     const auto update_frame = [&] { if (smooth && smooth->available()) smooth->exact_picture(*frame); };
     std::string message;
-    std::string notice = mod_problem;
-    unsigned notice_frames = notice.empty() ? 0U : 480U;
+    std::string notice = !mod_problem.empty() ? mod_problem : card_problem;
+    if (notice.empty() && !options.automated() && !touch && !kept.is_on("seen"))
+        notice = "Escape shows the menu with all options and keys. " + key(Action::coin) + " inserts a coin, " + key(Action::start) + " starts.";
+    unsigned notice_frames = notice.empty() ? 0U : 600U;
     runtime::ModMenu menu;
+    runtime::GameMenu game_menu;
+    menu.set_touch(touch);
+    game_menu.set_touch(touch);
+#ifdef __ANDROID__
+    game_menu.set_phone(true);
+#endif
+    game_menu.set_names([&platform](bool button, int code) { return platform.code_name(button, code); });
+    // Keeps an option that the player changed for the next time.
+    const auto keep = [&](std::string_view name) {
+        (void)kept.set(name, chosen.get(name));
+        if (!options.automated()) write_options(options.home, kept);
+    };
+    const auto choose = [&](std::string_view name, bool on) {
+        chosen.set_on(name, on);
+        keep(name);
+    };
     bool keys_from_menu = false;    // what closed the menu is not for the game
     bool auto_capture_done = false;
     unsigned capture_number = 0U;
@@ -553,6 +692,7 @@ int main(int argc, char** argv) {
 
     // --- A game over the network ---
     runtime::OnlineMenu online_menu;
+    online_menu.set_touch(touch);
     std::uint64_t leave_asked_ns = 0U, stalled = 0U;
     const auto show_period = [&](const hal::PadState& input) {
         if (smooth) smooth->run_period(input, *frame);
@@ -562,7 +702,9 @@ int main(int argc, char** argv) {
         std::random_device device;
         const auto secret = static_cast<std::uint64_t>(device()) << 32U | device();
         online = std::make_unique<OnlinePlay>(*session, show_period, runtime::game_fingerprint(storage, mods));
-        if (!(as_host ? online->link.host(options.host_at) : online->link.join(online_menu.address()))) {
+        online->hosted = as_host;
+        const auto host_at = options.host_at.empty() ? std::string(chosen.get("port")) : options.host_at;
+        if (!(as_host ? online->link.host(host_at) : online->link.join(online_menu.address()))) {
             std::cerr << "MSlug2: " << online->link.error() << '\n';
             online_menu.say(as_host ? std::vector<std::string>{"THIS PORT CANNOT BE USED.", "", "DOES ANOTHER GAME WAIT HERE?"}
                                     : std::vector<std::string>{"THERE IS NO MACHINE AT", online_menu.address()}, false);
@@ -575,10 +717,10 @@ int main(int argc, char** argv) {
             return;
         }
         runtime::OnlineTerms terms;
-        terms.start = static_cast<std::uint8_t>(options.start_explicit ? options.start : runtime::PowerOn::mission_menu);
+        terms.start = static_cast<std::uint8_t>(chosen.has("start") ? first_scene(chosen) : runtime::PowerOn::mission_menu);
         terms.slowdown = slowdown;
-        terms.settings = options.settings.write();
-        online->game.host(terms, secret, static_cast<unsigned>(options.delay));
+        terms.settings = operator_settings(chosen).write();
+        online->game.host(terms, secret, static_cast<unsigned>(chosen.number("delay")));
         std::vector<std::string> lines{"WAITING FOR PLAYER 2", "", "PORT " + std::to_string(online->link.port()) + " OF"};
         // An address given with --host is the only one it can be reached at.
         if (const auto colon = options.host_at.rfind(':'); colon != std::string::npos) lines.push_back(options.host_at.substr(0U, colon));
@@ -589,6 +731,7 @@ int main(int argc, char** argv) {
         const auto& terms = online->game.terms();
         online->begun = true;
         // Nothing of one machine may matter to the other: no scores, no card. Both have the host's settings.
+        session->set_second_pair(nullptr);
         session->set_backup(nullptr);
         session->set_card(nullptr);
         session->set_settings(runtime::OperatorSettings::read(terms.settings));
@@ -601,14 +744,14 @@ int main(int argc, char** argv) {
         switches.clear();
         have_input = false;
         online->game.rollback().decided = [&](std::uint32_t period, const hal::PadState& input) {
-            if (have_input && input.pads == previous_input.pads && input.start_select == previous_input.start_select) return;
+            if (have_input && input == previous_input) return;
             add_input({period, input});
             previous_input = input;
             have_input = true;
         };
         const auto player = online->game.player() + 1U;
-        platform.set_title(title + " - online, player " + std::to_string(player));
-        notice = player == 1U ? "You are player 1. The other one is here." : "You are player 2. 5 inserts a coin, Enter joins the game.";
+        notice = player == 1U ? "You are player 1. The other one is here."
+            : touch ? "You are player 2. COIN inserts a coin, START joins the game." : "You are player 2. " + key(Action::coin) + " inserts a coin, " + key(Action::start) + " joins the game.";
         notice_frames = 480U;
         if (smooth) smooth->cut();
         return session->power_on(start);
@@ -618,11 +761,8 @@ int main(int argc, char** argv) {
         online->game.leave();
         online.reset();
         platform.set_speed(1.0);
-        slowdown = options.slowdown;
+        slowdown = chosen.is_on("slowdown");
         session->set_pacing(slowdown ? runtime::Pacing::original : runtime::Pacing::fixed);
-        session->set_settings(options.settings);
-        if (backup) session->set_backup(&*backup);
-        if (card) session->set_card(&*card);
     };
     // Shows a menu over the picture that was last seen, in whatever way that is shown. False when the window is gone.
     const auto menu_layer = std::make_unique<hal::FrameBuffer>();
@@ -641,7 +781,11 @@ int main(int argc, char** argv) {
     };
     // One period of the menu; true while it stays open.
     const auto run_online_menu = [&](const platform::WindowEvents& events) {
-        const auto result = online_menu.step(platform.read(), {events.text, events.erase, events.enter, events.escape});
+        if (events.tap) {
+            online_menu.tap(events.tap->x, events.tap->y);
+            if (online_menu.wants_text()) platform.enter_text(false);       // the keyboard on the screen may have been closed: it comes again
+        }
+        const auto result = online_menu.step(platform.read_menu(), {events.text, events.erase, events.enter, events.escape});
         if (result == runtime::OnlineMenu::Result::host) connect(true);
         if (result == runtime::OnlineMenu::Result::join) {
             if (!options.automated()) write_line(save_dir / "online.txt", online_menu.address());
@@ -650,9 +794,9 @@ int main(int argc, char** argv) {
         if (result == runtime::OnlineMenu::Result::cancel) online.reset();
         if (online) {
             const auto now = platform.now_ns();
-            if (!options.friend_at.empty() && options.host && now - online->knocked_ns > 1000000000U) {
+            if (!chosen.get("friend").empty() && online->hosted && now - online->knocked_ns > 1000000000U) {
                 online->knocked_ns = now;
-                online->link.knock(options.friend_at);
+                online->link.knock(std::string(chosen.get("friend")));
             }
             if (online->game.exchange(now)) {
                 online_menu.close();
@@ -690,14 +834,81 @@ int main(int argc, char** argv) {
         const auto description = session->stopped() ? message : "Manual capture while game is running.";
         update_frame();
         const bool saved = save_diagnostics(directory, "native_capture", description, *session, inputs, switches, start, slowdown_at_start,
-                                            found_at_start(), mods.names());
+                                            found_at_start(), mod_names());
         const bool image_saved = platform::save_bmp(frame->pixels, video::kScreenWidth, (directory / "native_capture.bmp").string());
         notice = saved && image_saved ? "Capture saved in build/." : "Could not save capture.";
         notice_frames = 120U;
     };
     for (int shown = 0; options.periods == 0 || shown < options.periods; ++shown) {
+        const bool in_menu = menu.is_open() || online_menu.is_open() || game_menu.is_open();
+        platform.show_menu_controls(in_menu);
+        platform.catch_code(game_menu.wants_code());
         auto events = platform.poll_events();
-        if (events.quit || (events.escape && !menu.is_open() && !online_menu.is_open())) break;
+        if (events.quit) break;
+        if (events.full_screen) platform.set_full_screen(!platform.full_screen());
+        // Escape, or a phone's way back, opens the menu and goes back in it.
+        (in_menu ? events.escape : events.menu) |= events.menu || events.escape;
+        if (playing_online()) {
+            events.online = events.online || events.menu;       // twice leaves the game
+        } else if (!in_menu && (events.menu || (events.returned && touch))) {
+            update_frame();
+            chosen.set_on("full-screen", platform.full_screen());
+            if (!kept.is_on("seen")) choose("seen", true);
+            game_menu.open(chosen);
+            events = {};            // the Escape that opened it does not close it
+        }
+        if (game_menu.is_open()) {
+            using Choice = runtime::GameMenu::Choice;
+            if (events.tap) game_menu.tap(events.tap->x, events.tap->y);
+            auto choice = game_menu.step(platform.read_menu(), {events.text, events.erase, events.enter, events.escape, events.key, events.button});
+            auto changed = game_menu.changed();
+            if (events.file) {
+                const auto name = game_menu.wanted_file();
+                const auto place = to_path(*events.file);
+                std::error_code error;
+                std::string problem;
+                if (name == "roms" && !runtime::FileStorage{}.load(place, problem)) game_menu.say("That is not the game: " + problem);
+                else if (name == "card-file" && std::filesystem::file_size(place, error) != runtime::MemoryCard::kBytes) game_menu.say("That is not a memory card of 2048 bytes.");
+                else if (chosen.set(name, *events.file)) {
+                    choice = Choice::changed;
+                    changed = {name};
+                    game_menu.say("");
+                    if (name == "card-file") {
+                        chosen.set_on("card", true);
+                        changed.push_back("card");
+                    }
+                }
+            }
+            if (choice == Choice::file) platform.ask_for_file(runtime::PlayerOptions::find(game_menu.wanted_file())->kind == runtime::PlayerOptions::Kind::folder);
+            if (choice == Choice::changed) {
+                if (changed.empty()) {
+                    kept.take_keys(chosen);
+                    use_keys();
+                    if (!options.automated()) write_options(options.home, kept);
+                }
+                for (const auto name : changed) {
+                    keep(name);
+                    if (name == "sound" || name == "volume") use_sound();
+                    if (name == "full-screen") platform.set_full_screen(chosen.is_on(name));
+                    if (name == "first-gamepad") platform.set_keys(chosen);
+                    if (name == "scale") platform.set_window_scale(chosen.number(name));
+                }
+            }
+            if (game_menu.is_open()) {
+                platform.enter_text(game_menu.wants_text());
+                if (!show_over_picture(game_menu)) break;
+                pacer.wait_next_frame(platform);
+                continue;
+            }
+            if (choice == Choice::quit) break;
+            keys_from_menu = true;
+            events = {};
+            events.missions = choice == Choice::missions;
+            events.restart = choice == Choice::restart;
+            events.mods = choice == Choice::mods;
+            events.online = choice == Choice::online;
+        }
+        if (events.other_rate && display.smooth) use_display();
         if (events.online && !menu.is_open() && !online_menu.is_open()) {
             if (!playing_online()) {
                 update_frame();
@@ -705,9 +916,10 @@ int main(int argc, char** argv) {
             } else if (platform.now_ns() - leave_asked_ns < 4000000000U) {
                 end_online();
                 events.restart = true;
+                notice_frames = 0U;
             } else {
                 leave_asked_ns = platform.now_ns();
-                notice = "F8 once more leaves the online game.";
+                notice = touch ? "MENU once more leaves the online game." : "Escape once more leaves the online game.";
                 notice_frames = 240U;
             }
         }
@@ -726,7 +938,7 @@ int main(int argc, char** argv) {
                 end_online();
             } else {
                 events.mods = events.restart = events.missions = events.slowdown = false;
-                notice = "Not in an online game. F8 leaves it.";
+                notice = touch ? "Not in an online game. MENU leaves it." : "Not in an online game. Escape leaves it.";
                 notice_frames = 180U;
             }
         }
@@ -735,10 +947,16 @@ int main(int argc, char** argv) {
             std::vector<std::string> active;
             for (const auto& mod : mods.active) active.push_back(mod.id);
             update_frame();
-            menu.open(runtime::find_mods(options.mods_dir), active);
+            const auto about = [](std::string_view name) { return runtime::PlayerOptions::find(name)->about; };
+            menu.open(runtime::find_mods(mods_dir()), active,
+                      {{"No slowdown", "Steady speed even where the original slowed down.", !chosen.is_on("slowdown")},
+                       {"Smooth movement", about("smooth"), chosen.is_on("smooth")},
+                       {"Wide picture", about("wide"), chosen.is_on("wide")},
+                       {"Four players", about("four-players"), chosen.is_on("four-players"), true}});
         } else if (menu.is_open()) {
-            auto pads = platform.read();
+            auto pads = platform.read_menu();
             if (events.escape || events.mods) pads.pads[0] = hal::kPadB;
+            if (events.tap) menu.tap(events.tap->x, events.tap->y);
             const auto result = menu.step(pads);
             if (result == runtime::ModMenu::Result::open) {
                 if (!show_over_picture(menu)) break;
@@ -746,59 +964,79 @@ int main(int argc, char** argv) {
                 continue;
             }
             keys_from_menu = true;
+            if (menu.is_on(0U) == chosen.is_on("slowdown")) choose("slowdown", !menu.is_on(0U));
+            if (menu.is_on(1U) != chosen.is_on("smooth")) choose("smooth", menu.is_on(1U));
+            if (menu.is_on(2U) != chosen.is_on("wide")) choose("wide", menu.is_on(2U));
+            if (menu.is_on(3U) != chosen.is_on("four-players")) choose("four-players", menu.is_on(3U));
             if (result == runtime::ModMenu::Result::apply) {
                 write_choice(save_dir / "mods.txt", menu.chosen());
                 if (!load_game(menu.chosen())) return EXIT_FAILURE;
-                use_mods();
                 use_display();
                 new_mods = true;
                 notice = !mod_problem.empty() ? mod_problem : mods.active.empty() ? "The original game." : "Playing with " + mods.names() + ".";
+                if (mod_problem.empty() && chosen.is_on("four-players")) notice = (mods.active.empty() ? "" : notice + ' ') + "Players 3 and 4 join with Start.";
                 notice_frames = mod_problem.empty() ? 180U : 480U;
             }
         }
         if (events.restart || events.missions || new_mods) {
-            start = events.missions ? runtime::PowerOn::mission_menu : options.start;
-            card_file.begin();
+            start = events.missions ? runtime::PowerOn::mission_menu : first_scene(chosen);
+            use_choices();
+            if (!card_problem.empty()) {
+                notice = card_problem + '.';
+                notice_frames = 480U;
+            }
             if (!session->power_on(start)) { std::cerr << "MSlug2: cartridge boot failed\n"; return EXIT_FAILURE; }
             message.clear();
             inputs.clear();
             switches.clear();
             slowdown_at_start = slowdown;
             have_input = false;
-            platform.set_title(title);
             if (smooth) smooth->cut();
         }
-        if (events.smooth || events.wide) {
+        if (events.smooth) choose("smooth", !chosen.is_on("smooth"));
+        if (events.wide) choose("wide", !chosen.is_on("wide"));
+        if (events.slowdown) choose("slowdown", !chosen.is_on("slowdown"));
+        if (display.smooth != chosen.is_on("smooth") || display.wide != chosen.is_on("wide") || display.rate != chosen.number("rate")) {
             update_frame();
-            if (events.smooth) options.smooth = !options.smooth;
-            if (events.wide) options.wide = !options.wide;
+            const bool other_shape = display.wide != chosen.is_on("wide");
             use_display();
-            if (events.wide) platform.fit_window(smooth ? smooth->width() : video::kScreenWidth);
-            if (!options.automated()) write_display(save_dir / "display.txt", options.smooth, options.wide);
-            notice = options.wide ? "Wide picture" : "";
-            if (options.smooth) notice += (notice.empty() ? "Smooth display, " : ", smooth, ") + std::to_string(static_cast<int>(screen->rate() + 0.5)) + " pictures per second";
-            notice = notice.empty() ? "The original's picture." : notice + ".";
-            notice_frames = 120U;
+            if (other_shape) platform.fit_window(smooth ? smooth->width() : video::kScreenWidth);
+            if (!new_mods) {
+                notice = display.wide ? "Wide picture" : "";
+                if (display.smooth) notice += (notice.empty() ? "Smooth display, " : ", smooth, ") + std::to_string(static_cast<int>(screen->rate() + 0.5)) + " pictures per second";
+                notice = notice.empty() ? "The original's picture." : notice + ".";
+                notice_frames = 120U;
+            }
         }
-        if (events.slowdown) {
+        // In a game over the network the host's choice counts.
+        if (!playing_online() && slowdown != chosen.is_on("slowdown")) {
             slowdown = !slowdown;
             session->set_pacing(slowdown ? runtime::Pacing::original : runtime::Pacing::fixed);
             if (!session->stopped()) switches.push_back({session->periods(), slowdown});
-            notice = slowdown ? "Slowdown on, like the original." : "Slowdown off.";
-            notice_frames = 120U;
+            if (!new_mods) {
+                notice = slowdown ? "Slowdown on, like the original." : "Slowdown off.";
+                notice_frames = 120U;
+            }
         }
         if (events.mute) {
-            muted = !muted;
-            platform.set_volume(muted ? 0.0F : volume);
+            chosen.set_on("sound", !chosen.is_on("sound"));     // for this time only
+            use_sound();
+            notice = chosen.is_on("sound") ? "Sound on." : "Sound off.";
+            notice_frames = 120U;
         }
         // Capture the frame the player saw when pressing F6, before advancing to the next display period.
         const bool capture_after_first_frame = events.capture && session->periods() == 0U;
         if (events.capture && !capture_after_first_frame) capture_current_frame();
         const bool was_running = !session->stopped();
-        auto input = options.random_pads == 0 ? platform.read() : random_player.read();
-        keys_from_menu = keys_from_menu && (input.pads[0] | input.pads[1] | input.start_select) != 0U;
+        const bool for_four = session->second_pair() != nullptr;
+        auto input = options.random_pads == 0 ? platform.read() : for_four ? random_player.read_four() : random_player.read();
+        if (!for_four) {
+            input.more_pads = {};
+            input.start_select &= static_cast<std::uint8_t>(~(hal::kStart3 | hal::kStart4));
+        }
+        keys_from_menu = keys_from_menu && input != hal::PadState{};
         if (keys_from_menu) input = {};
-        if (was_running && !playing_online() && (!have_input || input.pads != previous_input.pads || input.start_select != previous_input.start_select)) {
+        if (was_running && !playing_online() && (!have_input || input != previous_input)) {
             add_input({session->periods(), input});
             previous_input = input;
             have_input = true;
@@ -814,11 +1052,11 @@ int main(int argc, char** argv) {
             platform.set_speed(1.0 / (1.0 + static_cast<double>(later) * video::kFrameRateHz / 1e9));
             if (game.state() == runtime::OnlineGame::State::left && !online->told_left) {
                 online->told_left = true;
-                notice = "The other player is gone. You can go on alone, or restart with F5.";
+                notice = "The other player is gone. You can go on alone. " + std::string(touch ? "MENU" : "Escape") + " twice leaves the online game.";
                 notice_frames = 480U;
             } else if (game.drifted() && !online->told_drifted) {
                 online->told_drifted = true;
-                notice = "The two games are not the same any more. Please report this; F6 saves what happened.";
+                notice = std::string("The two games are not the same any more. Please report this") + (touch ? "." : "; " + key(Action::capture) + " saves what happened.");
                 notice_frames = 900U;
             } else if (!ran && game.silence_s(now) > 1.0) {
                 notice = "Waiting for the other player ...";
@@ -837,10 +1075,9 @@ int main(int argc, char** argv) {
         }
         if (was_running && session->stopped()) {
             message = "Stopped after " + std::to_string(session->logic_frames()) + " game frames: " +
-                runtime::describe(session->stop()) + ". F5 restarts.";
-            platform.set_title(title + " - " + runtime::describe(session->stop()));
+                runtime::describe(session->stop()) + (touch ? ". MENU has a way to start again." : ". " + key(Action::restart) + " restarts.");
             (void)save_diagnostics(diagnostic_dir, "native_stop", message, *session, inputs, switches, start, slowdown_at_start,
-                                   found_at_start(), mods.names());
+                                   found_at_start(), mod_names());
             std::cout << message << std::endl;
         }
         const bool auto_capture = !auto_capture_done && options.capture_at > 0 &&
@@ -877,7 +1114,7 @@ int main(int argc, char** argv) {
         online->game.leave();
     }
     if (!session->stopped()) std::cout << "Ran " << session->logic_frames() << " game frames without a stop" << std::endl;
-    if (screen) std::cout << (options.smooth ? "Smooth display: " : "Wide display: ") << screen->pictures() << " pictures at " << screen->rate() << " per second" << std::endl;
+    if (screen) std::cout << (display.smooth ? "Smooth display: " : "Wide display: ") << screen->pictures() << " pictures at " << screen->rate() << " per second" << std::endl;
     update_frame();
     if (online_menu.is_open()) {
         online_menu.draw(*frame, storage.tiles());
@@ -888,7 +1125,7 @@ int main(int argc, char** argv) {
     // The last picture: the wide one if it was on the screen.
     std::vector<std::uint32_t> wide;
     int wide_width = 0;
-    if (smooth && options.wide && (smooth->available() || online_menu.is_open())) {
+    if (smooth && display.wide && (smooth->available() || online_menu.is_open())) {
         const auto view = smooth->unmoved_view(1);
         wide_width = view.width;
         wide.resize(static_cast<std::size_t>(wide_width * video::kScreenHeight));

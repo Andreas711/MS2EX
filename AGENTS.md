@@ -32,11 +32,11 @@ Welcome to the **MS2EX** codebase. This document defines the engineering princip
    - Keep all automated tests, viewers, and MAME reference runs silent (`-sound none` for MAME, no audio device initialization in automated tools). Do not audition or run interactive audio tests during automated tasks.
 
 5. **Compiler, Target & Performance Requirements:**
-   - Target Platforms: **portable**. The game core (`mslug2_recomp_core`) is platform-free C++20 (no OS, SDL or windowing headers). Platform code lives behind the HAL (video, input, audio, clock, storage). Backends: SDL3 (Windows/Linux/macOS) first, then RP2350 (Raspberry Pi Pico 2) and others.
+   - Target Platforms: **portable**. The game core (`mslug2_recomp_core`) is platform-free C++20 (no OS, SDL or windowing headers). Platform code lives behind the HAL (video, input, audio, clock, storage). Backends: SDL3 (Windows/Linux/Android/macOS) first, then RP2350 (Raspberry Pi Pico 2) and others.
    - Performance: the core must fit hardware comparable to the original Neo Geo, down to an RP2350 (2x Cortex-M33 at 150 MHz, 520 KiB SRAM). The frame path must not allocate on the heap or copy work RAM. Verification snapshots belong in the test harness, not in the runtime.
    - Accuracy: accurate mode (320x224 at 59.185 Hz, logic matching MAME frame for frame, no mods) is the default. Enhancements (widescreen, 120/240 Hz interpolation, mod packs) live in renderers and mod layers and never change accurate-mode logic. Widened-logic widescreen is an opt-in mode.
    - Language Standard: **C++20** (`/std:c++20` or `-std=c++20`).
-   - Build Toolchain: CMake 3.25+; Visual Studio 2022 (MSVC) on Windows, GCC on Linux.
+   - Build Toolchain: CMake 3.25+; Visual Studio 2022 (MSVC) on Windows, GCC on Linux, the NDK's Clang for Android.
 
 ---
 
@@ -80,11 +80,14 @@ Extract `ROM/mslug2.zip` into `ROM/extracted/` using `python tools/extract_rom.p
 - **`mslug2_audio`** (`ym2610.h`): the native YM2610 synthesis. The Z80 driver that feeds it is `recomp/sound_driver.h` in the core. Any change to either must keep `python tools/check_sound_driver.py` passing.
 - **`mslug2_runtime`** (`bios_system_io.h`, `game_session.h`, `sound_system.h`, `start_state.h`, `file_storage.h`): the BIOS input model, the session that runs native frames and raster interrupts, the sound CPU and chip, the dev start state and the ROM files.
 - **Enhancements**, all off by default and never part of the core: mods (`mods.h`, `mod_rules.h`, `mod_files.h`, `mod_menu.h`; [`docs/modding.md`](docs/modding.md)), the
-  smooth and the wide display (`smooth_display.h`, `smooth_screen.h`, `video/moving_picture.h`; [`docs/smooth-display.md`](docs/smooth-display.md), [`docs/widescreen.md`](docs/widescreen.md)) and the online game (`rollback.h`,
-  `session_machine.h`, `online_game.h`, `online_menu.h`; [`docs/online.md`](docs/online.md)). The smooth display and the online game rest on `GameSession::save` and `restore`: everything of a session that
-  changes from period to period belongs into `SessionState` or `SoundState`. Checks: `check_mods.py`, `check_smooth_display.py` (also with `--wide`), `check_online_game.py`.
+  smooth and the wide display (`smooth_display.h`, `smooth_screen.h`, `video/moving_picture.h`; [`docs/smooth-display.md`](docs/smooth-display.md), [`docs/widescreen.md`](docs/widescreen.md)), the online game (`rollback.h`,
+  `session_machine.h`, `online_game.h`, `online_menu.h`; [`docs/online.md`](docs/online.md)) and players 3 and 4 (`second_pair.h`; [`docs/modding.md`](docs/modding.md#four-players)). The smooth display and the online game rest on `GameSession::save` and `restore`: everything of a session that
+  changes from period to period belongs into `SessionState` or `SoundState`. Checks: `check_mods.py`, `check_smooth_display.py` (also with `--wide`), `check_online_game.py`, `check_four_players.py`.
 - **`include/mslug2/hal/`**: the interfaces a platform implements (`VideoOutput`, `AudioOutput`, `InputSource`, `Clock`, `Storage`, `TileSource`, `BackupMemory`, `Datagrams`).
-- **`src/platform/sdl3/`**: the SDL3 backend and the `MSlug2` executable. It is the only one of these layers that may include SDL or OS headers.
+- **`player_options.h`, `game_menu.h`** (runtime): every choice of the player and every key, under the names of the command line's options, and the menu that changes them (Escape). A new option belongs into the
+  table of `player_options.cpp`: the menu, the command line and `save/options.txt` take it from there. Tests: `options_tests`.
+- **`touch_controls.h`** (runtime): fingers instead of keys, on Android and with `--touch`. The app is described in [`docs/android.md`](docs/android.md); check: `check_android.py`.
+- **`src/platform/sdl3/`**: the SDL3 backend and the `MSlug2` executable, on Android the app's library. It is the only one of these layers that may include SDL or OS headers.
 
 ---
 

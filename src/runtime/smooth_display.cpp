@@ -207,6 +207,8 @@ void SmoothDisplay::run_period(const hal::PadState& input, hal::FrameBuffer& fra
     next.before = &now.picture;
     ahead_.ram_for_log().sprites = &next.log;
     session_.save(*snapshot_, false);
+    if (session_.second_pair() != nullptr && !ahead_pair_) ahead_pair_ = std::make_unique<SecondPair>();
+    ahead_.set_second_pair(session_.second_pair() != nullptr ? ahead_pair_.get() : nullptr);
     ahead_.restore(*snapshot_, false);
     ahead_.observe_picture(&next, true);
     ahead_.run_period(input, *unused_);

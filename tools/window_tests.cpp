@@ -56,12 +56,12 @@ Shown read_back() {
 }
 
 // A window of this size. read_back() changes how the renderer is set, so that each picture has a window of its own.
-std::unique_ptr<platform::SdlPlatform> open(int width, int height) {
+std::unique_ptr<platform::SdlPlatform> open(int width, int height, bool touch = false) {
     // SDL_Quit forgets them, so before each window.
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
     auto window = std::make_unique<platform::SdlPlatform>();
-    CHECK(window->open("window_tests", 1));
+    CHECK(window->open("window_tests", 1, touch));
     if (SDL_GetCurrentVideoDriver() == nullptr || std::string_view(SDL_GetCurrentVideoDriver()) != "dummy") std::exit(EXIT_FAILURE);
     int count = 0;
     SDL_Window** const windows = SDL_GetWindows(&count);
@@ -122,9 +122,91 @@ void test_filled_menu(int width, int height) {
     CHECK(read_back().black() == 0);
 }
 
+// The whole height is used, the controls are drawn over it, and fingers find what is seen.
+void test_touch(int width, int height, bool wide) {
+    const auto window = open(width, height, true);
+    window->fill_window(wide);
+    const int picture_width = wide ? 448 : video::kScreenWidth;
+    if (wide) CHECK(std::abs(window->shape() - std::min(static_cast<double>(width) / height, 2.0)) < 1e-9);
+    const auto show = [&] { return window->present_enlarged(picture(picture_width * 4, video::kScreenHeight * 4, 8), picture_width * 4, 4, ""); };
+    CHECK(show() && show());
+    const auto finger = [&](Uint32 type, float x, float y) {
+        SDL_Event event{};
+        event.type = type;
+        event.tfinger.fingerID = 7U;
+        event.tfinger.x = x / static_cast<float>(width);
+        event.tfinger.y = y / static_cast<float>(height);
+        CHECK(SDL_PushEvent(&event));
+    };
+    // JUMP, where TouchControls puts it on a screen with the scale 1.
+    const float unit = std::min(static_cast<float>(std::min(width, height)) * 0.1F, 160.0F * 0.32F);
+    const float jump_x = static_cast<float>(width) - 1.4F * unit, jump_y = static_cast<float>(height) - 2.0F * unit;
+    finger(SDL_EVENT_FINGER_DOWN, jump_x, jump_y);
+    (void)window->poll_events();
+    CHECK(window->read().pads[0] == hal::kPadB);
+    finger(SDL_EVENT_FINGER_UP, jump_x, jump_y);
+    (void)window->poll_events();
+    CHECK(window->read().pads[0] == 0U);
+    window->show_menu_controls(true);
+    // The middle of the screen is the middle of a menu, and a quarter of the picture's height below that is 56 lines farther down.
+    const float scale = std::min(static_cast<float>(width) / static_cast<float>(wide ? 448 : 320), static_cast<float>(height) / 224.0F);
+    for (const auto type : {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_UP}) finger(type, static_cast<float>(width) / 2.0F + 100.4F * scale, static_cast<float>(height) / 2.0F + 56.4F * scale);
+    const auto events = window->poll_events();
+    CHECK(events.tap && events.tap->x == 260 && events.tap->y == 168 && !window->poll_events().tap);
+    CHECK(show());
+    const auto shown = read_back();
+    CHECK(shown.width == width && shown.height == height);
+    if (shown.width != width || shown.height != height) return;
+    // Away from the controls: the picture's first and last line at its middle, and its left and right edge.
+    const int across = static_cast<int>(static_cast<float>(wide ? 448 : 320) * scale), left = (width - across) / 2;
+    CHECK(shown.at(width / 2, height / 2) == (kGreen & 0xFFFFFFU) && shown.at(left + 2, height / 2) == (kRed & 0xFFFFFFU) && shown.at(left + across - 3, height / 2) == (kBlue & 0xFFFFFFU));
+    const int down = static_cast<int>(224.0F * scale), top = (height - down) / 2;
+    CHECK(shown.at(width / 2, top + 1) == (kGreen & 0xFFFFFFU) && shown.at(width / 2, top + down - 2) == (kGreen & 0xFFFFFFU));
+    if (left > 3) CHECK(shown.at(left - 3, height / 2) == 0U && shown.at(left + across + 2, height / 2) == 0U);
+}
+
+// Changed keys, a caught key, and the arrows and Enter in a menu whatever was chosen. The dummy driver takes no keys itself: only events.
+void test_keys() {
+    using runtime::PlayerOptions;
+    using Action = PlayerOptions::Action;
+    const auto window = open(640, 448);
+    const auto key = [&](SDL_Scancode code) {
+        SDL_Event event{};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.scancode = code;
+        event.key.down = true;
+        CHECK(SDL_PushEvent(&event));
+        return window->poll_events();
+    };
+    CHECK(key(SDL_SCANCODE_F4).mods && key(SDL_SCANCODE_F11).full_screen && key(SDL_SCANCODE_M).mute && key(SDL_SCANCODE_ESCAPE).escape && !key(SDL_SCANCODE_A).mods);
+    PlayerOptions options;
+    options.bind(Action::mods, SDL_SCANCODE_A);
+    window->set_keys(options);
+    CHECK(key(SDL_SCANCODE_A).mods && !key(SDL_SCANCODE_F4).mods && key(SDL_SCANCODE_RETURN).enter);
+    window->catch_code(true);
+    const auto caught = key(SDL_SCANCODE_A);
+    CHECK(caught.key == SDL_SCANCODE_A && !caught.mods && caught.button == PlayerOptions::kNone && !key(SDL_SCANCODE_RETURN).enter);
+    CHECK(key(SDL_SCANCODE_ESCAPE).escape && key(SDL_SCANCODE_ESCAPE).key == PlayerOptions::kNone);
+    window->catch_code(false);
+    CHECK(key(SDL_SCANCODE_A).key == PlayerOptions::kNone);
+    window->enter_text(true);
+    CHECK(!key(SDL_SCANCODE_A).mods && key(SDL_SCANCODE_RETURN).enter);
+    window->enter_text(false);
+    CHECK(window->code_name(false, SDL_SCANCODE_Z) == "Z" && window->code_name(false, SDL_SCANCODE_RETURN) == "ENTER" && window->code_name(false, SDL_SCANCODE_KP_0) == "NUM 0");
+    for (int code = 0; code < 300; ++code) CHECK(!window->code_name(false, code).empty() && !window->code_name(true, code).empty());
+    CHECK(window->code_name(true, SDL_GAMEPAD_BUTTON_SOUTH) == "A" && window->code_name(true, PlayerOptions::kLeftTrigger) == "LEFT TRIGGER");
+    CHECK(!window->full_screen());
+    window->set_window_scale(3);
+    int count = 0, width = 0, height = 0;
+    SDL_Window** const windows = SDL_GetWindows(&count);
+    CHECK(windows != nullptr && count == 1 && SDL_GetWindowSize(windows[0], &width, &height) && width == 960 && height == 672);
+    SDL_free(windows);
+}
+
 }  // namespace
 
 int main() {
+    test_keys();
     test_original(320, 224, 1);
     test_original(1000, 700, 3);
     test_original(1920, 1080, 4);
@@ -136,6 +218,9 @@ int main() {
     test_filled(2560, 1080, 1792, 4);
     test_filled_menu(1920, 1080);
     test_filled_menu(500, 700);
+    test_touch(2400, 1080, false);
+    test_touch(2400, 1080, true);
+    test_touch(2048, 1536, false);
     if (failures == 0) std::cout << "window_tests: all passed\n";
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -13,17 +13,26 @@
 //       With the smooth and the wide display together. Writes the picture of every so many periods as in a 400x224 window, RGB.
 //   play_scripts online <rom_dir> <mission 1..6> <players 1|2> <frames> <seed> <script> <delay_ms> <jitter_ms> <loss> <drift>
 //       The same play by two machines over a simulated network, compared with one machine, for tools/check_online_game.py.
+//   play_scripts four <rom_dir> <mission 1..6> <players 1|2> <frames> <seed> <script> [<way>,...]
+//       With players 3 and 4 beside the first one or two, for tools/check_four_players.py. Ways:
+//       tour=N       on to the next area after N frames; mortal: without the debug menu's invincibility; mods=DIR:ID+ID: with mods;
+//       smooth, wide beside a session without that display; copies: beside a session that begins as a copy of this one every second;
+//       <frame>:<event> what tools/extra_players.h knows; pictures=FILE:FROM:EVERY: 320x224 RGB, one after the other,
+//       from a logic frame on; with wide a folder instead of a file, and periods: 400x224 as above.
 //
 // Development tooling: nothing here belongs to the game.
 
+#include "extra_players.h"
 #include "memory_backup.h"
 #include "mslug2/runtime/file_storage.h"
 #include "mslug2/runtime/game_session.h"
+#include "mslug2/runtime/mods.h"
 #include "online_check.h"
 #include "smooth_check.h"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -462,6 +471,132 @@ int play_mission(runtime::FileStorage& storage, int argc, char** argv) {
     return EXIT_SUCCESS;
 }
 
+// A game with players 3 and 4, and the session it is compared with, if any.
+struct FourPlayers {
+    explicit FourPlayers(hal::Storage& storage) : session(std::make_unique<runtime::GameSession>(storage)) {}
+    std::unique_ptr<runtime::GameSession> session;
+    std::unique_ptr<runtime::SecondPair> pair = std::make_unique<runtime::SecondPair>();
+    runtime::ModRules rules{};
+    bool start(const runtime::ModRules& with) {
+        rules = with;
+        session->set_pacing(runtime::Pacing::original);
+        session->set_rules(&rules);
+        session->set_second_pair(pair.get());
+        return session->power_on(runtime::PowerOn::machine);
+    }
+};
+
+int play_four(runtime::FileStorage& storage, int argc, char** argv) {
+    const auto mission = std::stoul(argv[3]), players = std::stoul(argv[4]), frames = std::stoul(argv[5]), seed = std::stoul(argv[6]);
+    if (mission < 1U || mission > 6U || players < 1U || players > 2U) return EXIT_FAILURE;
+    std::uint64_t tour = 0U, next_picture = 0U, every = 1U;
+    bool mortal = false, smooth = false, wide = false, copies = false;
+    std::vector<tools::ExtraPlayers::Event> events;
+    std::string picture_place;
+    runtime::ModSet mods;
+    std::istringstream ways(argc > 8 ? argv[8] : "");
+    for (std::string way; std::getline(ways, way, ',');) {
+        const auto colon = way.rfind(':');
+        if (way == "mortal") mortal = true;
+        else if (way == "smooth") smooth = true;
+        else if (way == "wide") wide = true;
+        else if (way == "copies") copies = true;
+        else if (way.starts_with("tour=")) tour = std::stoull(way.substr(5U));
+        else if (way.starts_with("mods=") && colon != std::string::npos) {
+            const auto ids = runtime::split_mod_list(way.substr(colon + 1U));
+            if (!runtime::load_mods(storage.data(), way.substr(5U, colon - 5U), ids, mods)) { std::cerr << "the mods in " << way << " do not load\n"; return EXIT_FAILURE; }
+        } else if (way.starts_with("pictures=") && colon != std::string::npos) {
+            const auto before = way.rfind(':', colon - 1U);
+            picture_place = way.substr(9U, before - 9U);
+            next_picture = std::stoull(way.substr(before + 1U));
+            every = std::stoull(way.substr(colon + 1U));
+        } else if (colon != std::string::npos) events.push_back({std::stoull(way), way.substr(colon + 1U)});
+        else { std::cerr << "unknown way " << way << '\n'; return EXIT_FAILURE; }
+    }
+    FourPlayers game(storage), other(storage);
+    if (!game.start(mods.rules)) return EXIT_FAILURE;
+    const bool compared = smooth || wide || copies;
+    if (compared && !other.start(mods.rules)) return EXIT_FAILURE;
+    auto& session = *game.session;
+    std::unique_ptr<tools::SmoothCheck> check;
+    std::ofstream pictures;
+    if (!picture_place.empty() && !wide) pictures.open(picture_place, std::ios::binary);
+    if (smooth || wide) {
+        const bool shown = wide && !picture_place.empty();
+        check = std::make_unique<tools::SmoothCheck>(session, *other.session, storage, &mods.rules, shown ? picture_place : "", shown ? next_picture : 0U,
+            shown ? ~std::uint64_t{0U} - next_picture : 0U, 1U, shown ? 1 : 3, runtime::SmoothDisplay::Options{true, wide});
+        if (shown) check->write_every(every);
+    }
+    auto picture = std::make_unique<hal::FrameBuffer>(), second = std::make_unique<hal::FrameBuffer>();
+    Script script(argv[7]);
+    MachinePlayer player(session, storage.p1_rom(), script, static_cast<unsigned>(mission), static_cast<unsigned>(players), static_cast<unsigned>(seed));
+    Place place;
+    const auto poke = [&](u32 address, unsigned value) {
+        if (session.ram().bytes[address & 0xFFFFU] == value) return;
+        session.poke(address, static_cast<u8>(value));
+        script.write(place, address, static_cast<u8>(value));
+    };
+    tools::ExtraPlayers extra(session, *game.pair, static_cast<unsigned>(seed), events, poke);
+    hal::PadState pads{};
+    runtime::SessionSnapshot snapshot;
+    std::uint64_t entered = 0U, different = 0U;
+    u32 area = ~0U;
+    std::chrono::duration<double, std::milli> cost{};
+    const auto word = [&](u32 address) { return u32{session.ram().bytes[address & 0xFFFFU]} << 8U | session.ram().bytes[(address + 1U) & 0xFFFFU]; };
+    while (session.logic_frames() < frames && !session.stopped()) {
+        const auto now = session.logic_frames();
+        script.written.clear();
+        if (place.advance(session)) {
+            pads = player.decide(place);
+            if (mortal && now > 700U) poke(0x10F000U, 0U);
+            extra.decide(pads);
+            if (const auto here = word(kMission) << 16U | word(kArea); here != area) {
+                std::cout << "STAGE " << now << ' ' << std::hex << here << std::dec << '\n';
+                area = here;
+                entered = now;
+            }
+            if (tour != 0U && now - entered > tour && now > 900U && session.ram().bytes[kAreaLeft & 0xFFFFU] == 0U) {
+                poke(kAreaLeft, 0xFFU);
+                entered = now;
+            }
+            script.buttons(place, pads);
+        }
+        if (compared) for (const auto& [address, value] : script.written) other.session->poke(address, value);
+        const auto begin = std::chrono::steady_clock::now();
+        if (check) {
+            check->run_period(pads, *picture);
+        } else {
+            if (copies && session.periods() % 60U == 0U) {
+                session.save(snapshot);
+                other.session->restore(snapshot);
+            }
+            session.run_period(pads, *picture);
+            cost += std::chrono::steady_clock::now() - begin;
+            if (compared) {
+                other.session->run_period(pads, *second);
+                const auto a = session.sound(), b = other.session->sound();
+                const bool same = picture->pixels == second->pixels && session.ram().bytes == other.session->ram().bytes &&
+                    game.pair->state().variables == other.pair->state().variables &&
+                    std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& x, const auto& y) { return x.left == y.left && x.right == y.right; });
+                if (!same && ++different <= 5U) std::cout << "  differs in period " << session.periods() - 1U << '\n';
+            }
+        }
+        if (pictures.is_open() && session.logic_frames() >= next_picture) {
+            next_picture += every;
+            for (const auto colour : picture->pixels) for (const int shift : {16, 8, 0}) pictures.put(static_cast<char>(colour >> shift));
+        }
+    }
+    if (session.stopped()) std::cout << "STOP " << runtime::describe(session.stop()) << " in frame " << session.logic_frames() << '\n';
+    extra.report();
+    if (compared && !check) std::cout << "COMPARED " << session.periods() << " periods, different " << different << '\n';
+    if (!check) std::cout << "COST " << cost.count() / static_cast<double>(session.periods()) << " ms\n";
+    const bool good = !check || check->report();
+    (void)place.advance(session);
+    script.end(place);
+    std::cout << "FRAMES " << session.logic_frames() << " PERIODS " << session.periods() << '\n';
+    return good && different == 0U && !session.stopped() ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 struct RecordedInput {
     std::uint64_t period = 0U;
     hal::PadState pads{};
@@ -600,9 +735,10 @@ int convert_session(runtime::FileStorage& storage, char** argv) {
 int main(int argc, char** argv) {
     const std::string_view command = argc > 1 ? argv[1] : "";
     const bool mission = (command == "mission" || command == "smooth" || command == "wide") && argc >= 8 && argc <= (command == "mission" ? 9 : 11), session = command == "session" && argc == 5;
-    const bool online = command == "online" && argc == 12;
-    if (!mission && !session && !online) {
+    const bool online = command == "online" && argc == 12, four = command == "four" && (argc == 8 || argc == 9);
+    if (!mission && !session && !online && !four) {
         std::cerr << "usage: play_scripts mission|smooth|wide <rom_dir> <mission 1..6> <players 1|2> <frames> <seed> <script> [difficulty=8,...]\n"
+                     "       play_scripts four <rom_dir> <mission 1..6> <players 1|2> <frames> <seed> <script> [tour=N,mortal,smooth,wide,copies,...]\n"
                      "       play_scripts session <rom_dir> <report> <out_prefix>\n";
         return EXIT_FAILURE;
     }
@@ -612,5 +748,6 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
     if (online) return play_online(storage, argv);
+    if (four) return play_four(storage, argc, argv);
     return mission ? play_mission(storage, argc, argv) : convert_session(storage, argv);
 }

@@ -5,7 +5,7 @@ pictures in between are shown too: sprites and backgrounds glide from one place 
 pictures per second on a 240 Hz one, and at parts of an original pixel. The game itself runs exactly as without it.
 
 It is off at first, so that the picture is the arcade machine's. **F7** turns it on and off, and the game remembers it
-(`save/display.txt`).
+(`save/options.txt`).
 
 | Option | Meaning |
 | --- | --- |

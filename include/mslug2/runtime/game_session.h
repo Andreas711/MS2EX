@@ -20,6 +20,7 @@
 #include "mslug2/runtime/mod_rules.h"
 #include "mslug2/runtime/operator_settings.h"
 #include "mslug2/runtime/original_pacing.h"
+#include "mslug2/runtime/second_pair.h"
 #include "mslug2/runtime/sound_system.h"
 #include "mslug2/runtime/start_state.h"
 #include "mslug2/video/reference_renderer.h"
@@ -103,6 +104,7 @@ struct SessionSnapshot {
     SessionState session{};
     SoundSystem::Snapshot sound{};
     ModRules::State rules{};
+    SecondPair::State second_pair{};
     std::vector<recomp::SpriteLog> sprites{};       // one if the session keeps such a log
 };
 
@@ -131,6 +133,9 @@ public:
     void set_settings(const OperatorSettings& settings) { settings_ = settings; }
     // The rules of the mods that are on; none in the accurate game. They must outlive the session or the next call.
     void set_rules(ModRules* rules) { rules_ = rules != nullptr && !rules->empty() ? rules : nullptr; }
+    // Players 3 and 4; none in the accurate game. It must outlive the session or the next call. To be set before power_on.
+    void set_second_pair(SecondPair* pair) { second_pair_ = pair; }
+    [[nodiscard]] const SecondPair* second_pair() const { return second_pair_; }
     bool power_on(PowerOn start = PowerOn::machine);
     // Reference tooling only. Interactive play always uses power_on.
     void start(const StartState& state);
@@ -149,6 +154,8 @@ public:
     void observe_picture(PictureObserver* observer, bool instead_of_drawing = false) { picture_ = observer; draws_ = !instead_of_drawing; }
     // The menus of this program are drawn over the picture.
     [[nodiscard]] bool menu_open() const { return menu_.open; }
+    // What that menu says about the controls, up to 31 letters.
+    void set_menu_words(std::string words) { menu_words_ = std::move(words); }
     void draw_menu(hal::FrameBuffer& frame) const { if (menu_.open) draw_mission_menu(frame); }
     [[nodiscard]] recomp::CartridgeRam& ram_for_log() { return state_.ram; }
 
@@ -194,6 +201,8 @@ private:
     hal::BackupMemory* backup_ = nullptr;
     MemoryCard* card_ = nullptr;
     ModRules* rules_ = nullptr;
+    SecondPair* second_pair_ = nullptr;
+    std::string menu_words_ = "ARROWS CHOOSE  Z START  X BACK";
     PictureObserver* picture_ = nullptr;
     bool draws_ = true;
     OperatorSettings settings_{};

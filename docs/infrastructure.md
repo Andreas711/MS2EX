@@ -7,7 +7,7 @@ For current priorities, read the [developer handoff](handoff.md). For playing, s
 Run these commands at the root of the checkout. Use Python 3.10+ with SQLite FTS5,
 CMake 3.25+ and a C++20 toolchain. The initial SDL3
 build needs its source available. On Windows use Visual Studio 2022. Fresh
-non-Windows configurations use Ninja Multi-Config. Windows x64 (MSVC) and Linux x64 (GCC 15.2) are exercised, see "Linux" below.
+non-Windows configurations use Ninja Multi-Config. Windows x64 (MSVC), Linux x64 (GCC 15.2) and Android (Clang) are exercised, see "Linux" and "Android" below.
 
 ```powershell
 python tools/dev.py status
@@ -162,8 +162,9 @@ do what they promise. None of the checks needs MAME, a window or a sound device.
 
 | Command | What | Time |
 | --- | --- | --- |
-| `build/Release/mod_tests.exe` | mod format, rules, menu, PNG and WAV readers, with synthetic data | 1 s |
+| `build/Release/mod_tests.exe` | mod format, rules, menu, PNG and WAV readers, the places of players 3 and 4, with synthetic data | 1 s |
 | `python tools/check_mods.py` | the real ROM set: every sprite, tile, letter and palette of four moments, all 284 sounds, the example mods | 1 min |
+| `python tools/check_four_players.py` | the mod for four players: bots through all areas of all missions, joining, leaving and Game Over, smooth and wide display, copies of a session, a recording of the real program | 1 min |
 | `build/Release/smooth_tests.exe` | the picture whose parts move, its wide sides, the view, pacing, copies of a session | 1 s |
 | `build/Release/archive_tests.exe` | the reader for `mslug2.zip`: every cut and every flipped bit of a small archive. With `ROM/mslug2.zip ROM/extracted` also: both give the same game | 1 s |
 | `build/Release/window_tests.exe` | the SDL3 window in several shapes, read back (SDL's dummy driver, nothing on the screen); not in a headless build | 3 s |
@@ -174,7 +175,8 @@ do what they promise. None of the checks needs MAME, a window or a sound device.
 
 `python tools/mod_tool.py` helps to write mods ([modding.md](modding.md)). `display_probe playsmooth` writes smooth pictures of any
 moment of an input script, `playwide` wide ones, `play_scripts wide` samples of a whole mission, `modmenu` and `onlinemenu` draw the menus. `MSlug2 --record FILE` writes every change of the controls at once,
-which is what is left when the program hangs; `display_probe play ROM/extracted boot N @FILE out.bin` replays it.
+which is what is left when the program hangs; `display_probe play ROM/extracted machine N @FILE out.bin` replays it (`boot` if it began with the
+mission menu). The probe plays without slowdown unless the entry `0:slowdown=1` says otherwise. `0:four-players=1` switches the mod on.
 
 If you need two copies of a session's state for something new, use `GameSession::save` and `restore`: they copy everything that
 changes, and `smooth_tests` and the online check would show a member that was forgotten.
@@ -303,6 +305,15 @@ needs it. Try the archive in an empty folder outside of the repository before yo
 `python tools/make_release.py --linux FOLDER` packs `MS2EX-<version>-linux-x64.tar.gz` from the folder with a Linux build's `MSlug2` and
 `libSDL3.so.0`. It refuses programs that need glibc newer than 2.38 or a libstdc++ of the system. glibc links every function in its newest version,
 so a newer glibc on the build computer can raise the limit again; `CMakeLists.txt` leaves out the five functions of 2.43 for that reason.
+
+`python tools/make_apk.py --key FILE.jks` makes the Android app `MS2EX-<version>-android.apk` ([android.md](android.md), "Building the app"). Every version for
+other people has to be signed with the same key, or phones refuse the update.
+
+## Android
+
+`make_apk.py` builds both processors under `build/android/<abi>` with the NDK, without Gradle. `check_android.py --serial DEVICE` compares a phone or an emulator with
+this computer; run it after every change of the core, the renderer, the sound or the compiler's options. The emulator covers x86 only: the ARM program has to
+be tried on a real phone.
 
 ## Linux
 

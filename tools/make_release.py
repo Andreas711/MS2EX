@@ -57,12 +57,14 @@ KEYS
 Arrows  move and aim            5      insert a coin
 Z       shoot                   Enter  start
 X       jump                    F2     choose a mission
-C       throw a grenade         Escape quit
+C       throw a grenade         Escape the menu, with all options
 
 F3  slowdown off and on         F8   play online
 F4  mods                        F9   wide picture
 F5  start again                 F11  full screen
 F7  smooth movement             M    sound off and on
+
+Every key can be changed: Escape, Options.
 
 Gamepads work, too: Back inserts a coin, Start starts.
 High scores and your choices are kept in the folder save.

@@ -1,7 +1,28 @@
 # Playing
 
 The keys are in the [README](../README.md#controls). This page has the rest: how the game starts, what is saved, and every option.
-`MSlug2.exe` (on Linux `./MSlug2`) without a valid option prints the whole list.
+The app for phones has [its own page](android.md).
+
+## The menu and the command line
+
+**Escape** opens the menu while the game waits. **Options** has everything on this page:
+
+| Page | |
+| :--- | :--- |
+| **Picture** | Smooth movement, wide picture, full screen, the window's size, touch controls |
+| **Sound** | Off and on, volume |
+| **Game** | Slowdown, what comes first, and the operator's settings |
+| **Keys of player 1**, **of player 2**, **Other keys** | Choose a line, press **Enter** and then the new key. A key that did something else gets the old one. With the mod for four players there are pages for players 3 and 4, too |
+| **Gamepad** | The same for the buttons of all gamepads. The directions stay on the D-pad and the left stick. **First gamepad of** says whether the gamepad that was connected first is player 1's, like the keyboard, or player 2's |
+| **Scores and files** | High scores, memory card, the folder of the mods, the game's file |
+| **Online** | The port, the friend's address and the delay of a game you host |
+
+What you change there is kept in `save/options.txt`. Most of it counts at once; the menu says what waits for the next game. Up, down,
+left, right, **Enter** and **Escape** always work in the menus, whatever keys you have chosen.
+
+Everything can also be given on the command line, for example `MSlug2 --difficulty 8 --lives 5 --blood on`. That counts for this launch,
+more than what the menu has kept, and is not kept itself. `MSlug2.exe` (on Linux `./MSlug2`) with an unknown option prints the whole
+list. Only the options for automated tests are not in the menu.
 
 ## Starting
 
@@ -22,13 +43,18 @@ the arcade board leaves on the screen.
 
 | Option | |
 | :--- | :--- |
-| `--no-slowdown` | Steady speed even where the original slowed down (**F3**) |
+| `--no-slowdown`, `--slowdown` | Steady speed even where the original slowed down (**F3**) |
 | `--smooth`, `--no-smooth`, `--rate N` | [Smooth movement](smooth-display.md) (**F7**) |
 | `--wide`, `--no-wide` | [Wide picture](widescreen.md) (**F9**) |
+| `--full-screen`, `--scale N` | Fill the screen (**F11**), or a window of so many times 320 x 224 |
 | `--volume N` | 0 to 100 percent |
 | `--silent` | No sound |
+| `--touch` | The controls of the [Android app](android.md) on a computer, for the mouse or a touch screen |
 
-The choices made with **F7** and **F9** are remembered for the next time.
+The first three are also in the list of [mods](modding.md) (**F4**).
+
+`--first-gamepad 2` gives the gamepad that was connected first to player 2 and leaves the keyboard to player 1. The next gamepads follow in
+their order.
 
 ## High scores and memory cards
 
@@ -45,8 +71,8 @@ is a new card, which the first save formats. The 2 KB file has the layout of MAM
 
 ## The operator's settings
 
-These are what the owner of an arcade machine could change. Without them the game has the European machine's settings. They hold for
-that launch, for example `MSlug2 --difficulty 8 --lives 5 --blood on`.
+These are what the owner of an arcade machine could change. Without them the game has the European machine's settings. They count from
+the next game on.
 
 | Option | Values | Default |
 | :--- | :--- | :--- |
@@ -67,6 +93,7 @@ The switches on the board itself, such as free play and the test mode, are not t
 | Option | |
 | :--- | :--- |
 | `--mods A,B`, `--no-mods`, `--mods-dir DIR` | [Mods](modding.md) (**F4**) |
+| `--four-players`, `--no-four-players` | [Players 3 and 4](modding.md#four-players), also a mod (**F4**) |
 | `--host [PORT]`, `--join ADDRESS`, `--friend ADDRESS`, `--delay N` | [Two players over the network](online.md) (**F8**) |
 
 ## If something goes wrong

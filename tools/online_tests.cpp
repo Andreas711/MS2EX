@@ -292,6 +292,20 @@ void test_menu() {
     CHECK(menu.step({}, {.enter = true}) == Result::join);
     menu.say({"NOBODY"}, false);
     CHECK(press(hal::kPadB) == Result::nothing && menu.is_open() && press(hal::kPadB) == Result::closed && !menu.is_open());
+    // With a finger: join, go back, read a message, host.
+    menu.open("");
+    menu.tap(100, 98);
+    CHECK(menu.step({}, {}) == Result::nothing && menu.wants_text() && menu.step({}, {.back = true}) == Result::nothing && !menu.wants_text());
+    menu.say({"NOBODY"}, false);
+    menu.tap(100, 100);
+    CHECK(menu.step({}, {}) == Result::nothing && menu.is_open());
+    menu.tap(100, 60);
+    CHECK(menu.step({}, {}) == Result::nothing);
+    menu.tap(100, 80);
+    CHECK(menu.step({}, {}) == Result::host);
+    menu.say({"WAITING"}, true);
+    menu.tap(100, 80);
+    CHECK(menu.step({}, {}) == Result::nothing && menu.is_open());
 }
 
 void test_settings() {
