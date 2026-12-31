@@ -8,7 +8,14 @@ The display mismatch of 2026-12-23 is resolved and its task list outdated. **The
 The old slope-melee and upper-body recordings remain available as regression
 coverage. Neither is assigned as an active bug.
 
-### 2026-12-31: a new renderer and a new sound (after 0.3.0, not released)
+### 2027-01-01: release 0.4.0
+
+Holds everything below up to 0.3.0. All three downloads were tried as a player would: unpacked into a fresh folder, without and with `mslug2.zip`, and on a virtual phone as an update of the signed 0.3.0. `check_android.py` passes there. On Linux
+the unit tests, `check_display_renderer.py`, `check_sound_driver.py`, `check_native_boot.py`, `check_mods.py`, `check_four_players.py`, `check_smooth_display.py --wide`, `check_online_game.py` pass, and `card_probe` with Vulkan's software driver: 400 pictures without a wrong pixel. Not tried: the new renderer on Linux with a graphics card, 0.4.0 on a real phone.
+
+**Open:** with GCC's library `heap_probe` still finds requests in Missions 2 and 6, 36 and 10 of 32 bytes each in 1,500 periods of the game itself. They are probably the larger `std::function` objects named below; on Windows there are none.
+
+### 2026-12-31: a new renderer and a new sound (0.4.0)
 
 `--new-renderer`, `--light`, `--tube`, `--new-sound`, `--music`, `--effects`, `--room`, `--soft-samples`, and the same in the menu. Off by default. What they do, how they work and their limits: [new-engine.md](new-engine.md).
 
@@ -26,7 +33,7 @@ coverage. Neither is assigned as an active bug.
   (`run_period`, `at_vblank`, for this tool only). The game's code and play are unchanged. `check_full_play.py --coins` has both cases (`late_coin`, `late_start`).
 - `check_system_return.py` could stop with a Python error on new recordings: when the machine restarts at power-on, the first copy of `reference_system_return.lua` wrote the rest of its lines into the file of the second. Now it writes each line at once.
 
-### 2026-12-31: new games compared, no heap in the frame path, the slowdown beside the rebels (after 0.3.0, not released)
+### 2026-12-31: new games compared, no heap in the frame path, the slowdown beside the rebels (0.4.0)
 
 - **Accuracy:** twelve random games that were never played before, all missions, `--seed 1231 --players 2` and `--seed 1232`: 204,025 of 204,025 logic frames equal MAME's. With the final code
   again Missions 3 and 6 of seed 1232, Missions 1, 2, 4 and 5 of `--seed 1240 --frames 8000` and Mission 1 of `--seed 1250`: all exact. Then all six missions of `--seed 1251`: 102,013 of 102,013, and with the model's own lengths each mission takes the original's time to within 0.06 %, with 99.0 to 100 % of the frames at the right length.
@@ -40,12 +47,12 @@ coverage. Neither is assigned as an active bug.
 - **Mission 1 was too short with the slowdown,** by up to 0.73 % (`--seed 1240 --frames 8000`). Four things were not counted: the path scripts (`0x010DEC`, `0x011018`), a second native copy of the map drawing (`0x096C62`, called by `0x0A12BA`), the heat shimmer's
   part of the VBlank interrupt (`0x0537EC`), and 15 cycles of every raster interrupt. The table was made again with that game among its sources. The five recorded games of Mission 1 are now between 0.06 % short and 0.08 % long; `m1_1250`, played
   afterwards and kept out of the table, has exactly the original's 18,915 periods, with 98.7 % of the frames at the right length. Played on with the model's own lengths, seed 1240 went from 97.6 to 99.2 % (0.03 % short), seed 1250 has 98.8 % (0.02 % short). What is left there, in case somebody wants the rest: the start prompt (`0x099062`) writes its text uncounted, up to 6,200 cycles in one frame of 64.
-- **Online:** a slowdown that differs gives another game from the same controls, so `kVersion` is 2. This branch and 0.3.0 refuse each other with a message. `check_online_game.py` gives its two real programs more time, since a
+- **Online:** a slowdown that differs gives another game from the same controls, so `kVersion` is 2. 0.4.0 and 0.3.0 refuse each other with a message. `check_online_game.py` gives its two real programs more time, since a
   busy computer made them miss the old limit.
 - **Found on the way, a quirk of the original:** when the display list is full, `0x07A87E` returns without switching P2's bank back. The original then reads scripts in the second bank from the first and would run its random numbers from there. That
   needs more than 256 sprites or 380 columns of tiles in a frame; no game has come there. Native scripts and random numbers go on with the right bank; the map's upload follows the number at `0x100014`, as the original's would. `check_branches.py` lists such made-up cases as "the original loses its ROM bank", also when the work RAM image comes from after such a frame.
 
-### 2026-12-31: faults looked for, and speed (after 0.3.0, not released)
+### 2026-12-31: faults looked for, and speed (0.4.0)
 
 Read again, compiled with AddressSanitizer, given broken files and packets, and measured. The game's own code (`src/recomp`) is unchanged.
 

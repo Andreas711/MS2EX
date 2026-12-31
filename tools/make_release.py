@@ -64,7 +64,8 @@ F4  mods, four players          F9   wide picture
 F5  start again                 F11  full screen
 F7  smooth movement             M    sound off and on
 
-Every key can be changed: Escape, Options.
+Every key can be changed: Escape, Options. Light, a picture tube and
+separate volumes for music and effects are there, too.
 
 Gamepads work, too: Back inserts a coin, Start starts, the left shoulder
 button opens the menu.

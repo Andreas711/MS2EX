@@ -70,7 +70,7 @@ pictures a second. The plain picture needs a little more than before. The mixer 
 ## Limits
 
 - Light and picture tube are a matter of taste, and so are the numbers in `card.shader`: nothing of the original stands behind them.
-- Tried on one graphics card, an AMD. Linux and macOS were not tried with it; for macOS the shaders are missing, so it goes back to the usual
-  renderer.
+- Tried on one graphics card, an AMD, on Windows. On Linux it was only tried with Vulkan's software driver, which gives the same pixels. For macOS the
+  shaders are missing, so it goes back to the usual renderer.
 - Screenshots (`--screenshot`, **F6**) show the usual picture, without light and picture tube.
 - Light knows actors and scenery, not materials: a white shirt that is bright enough shines a little.

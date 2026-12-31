@@ -20,9 +20,6 @@ On top of that come a few things the arcade machine never had. They are all off 
 - **Mods:** change values, texts, colours, pictures, sounds and rules with a text file.
 - **Mission select:** start with any of the six missions.
 
-*Light, picture tube and the separate volumes are newer than version 0.3.0. They come with the next download; until then,
-[build it yourself](#build-it-yourself) to have them.*
-
 > **You need your own copy of the game.** This repository contains no ROM files, graphics or sounds of Metal Slug 2, only the screenshots
 > on this page, and we cannot help you find them.
 
@@ -130,7 +127,7 @@ please report what you find. The Android app is newer still: it passes the same 
 far. Nobody has tried macOS yet.
 Playing online has been tested over simulated bad connections and between two computers in one home, not yet between two homes. Four players
 have been tested in all six missions, but by bots: not yet by four people with gamepads. The new renderer has run on one graphics card so far,
-with Direct3D 12 and Vulkan on Windows; if yours cannot do it, the game goes on with the usual picture. The next version cannot play online with
+with Direct3D 12 and Vulkan on Windows, and on Linux only with a software driver; if yours cannot do it, the game goes on with the usual picture. Version 0.4.0 cannot play online with
 0.3.0 or older, because its slowdown is closer to the original's: take the same version on both computers.
 
 ## Build it yourself
