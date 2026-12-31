@@ -245,7 +245,7 @@ void SmoothDisplay::compare(const Recorded& before, const Recorded& after, Steps
         if (actor == 0U || pieces[i].partner >= 0) continue;
         if (std::any_of(pieces.begin(), pieces.begin() + static_cast<std::ptrdiff_t>(i), [actor](const Piece& other) { return other.actor == actor; })) continue;
         // All pieces of this actor at once. As many as before: one after the other.
-        std::array<std::int16_t, 256> mine, old;
+        std::array<std::int16_t, std::tuple_size_v<Pieces>> mine, old;
         std::size_t count = 0U, old_count = 0U;
         for (std::size_t j = i; j < pieces.size(); ++j) if (pieces[j].actor == actor) mine[count++] = static_cast<std::int16_t>(j);
         for (std::size_t j = 0U; j < old_pieces.size(); ++j) if (old_pieces[j].actor == actor) old[old_count++] = static_cast<std::int16_t>(j);

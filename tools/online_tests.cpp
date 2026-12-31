@@ -314,6 +314,24 @@ void test_settings() {
     const auto back = runtime::OperatorSettings::read(settings.write());
     CHECK(back.script_entries() == settings.script_entries() && !back.script_entries().empty());
     CHECK(runtime::OperatorSettings::read({}).script_entries().empty());
+    // Whatever another machine sends, the game gets only settings that its menu has.
+    std::mt19937 random(9U);
+    for (int i = 0; i < 2000; ++i) {
+        std::array<std::uint8_t, runtime::OperatorSettings::kWritten> sent{};
+        for (auto& byte : sent) byte = static_cast<std::uint8_t>(random());
+        const auto taken = runtime::OperatorSettings::read(sent);
+        auto entries = taken.script_entries();
+        runtime::OperatorSettings again;
+        for (std::string_view left = entries; !left.empty();) {
+            const auto entry = left.substr(0U, left.find(','));
+            CHECK(again.parse_script_entry(entry));
+            left.remove_prefix(std::min(left.size(), entry.size() + 1U));
+        }
+        CHECK(again.write() == taken.write());
+    }
+    std::array<std::uint8_t, runtime::OperatorSettings::kWritten> all{};
+    all.fill(0xFFU);
+    CHECK(runtime::OperatorSettings::read(all).script_entries().empty());
 }
 
 }  // namespace

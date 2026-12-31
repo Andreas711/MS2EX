@@ -40,20 +40,22 @@ private:
     unsigned held_ = 0U;
 };
 
-// One of deflate's two codes: the next 15 bits give the symbol and the length of its code.
+// One of deflate's two codes: as many of the next bits as its longest code has give the symbol and the length of its code.
 class Code {
 public:
     bool build(Bytes lengths) {
         std::array<unsigned, kLongest + 1U> count{}, next{};
         for (const auto length : lengths) ++count[length];
         count[0] = 0U;
+        longest_ = 0U;
         int free = 1;
         for (unsigned length = 1U; length <= kLongest; ++length) {
             free = free * 2 - static_cast<int>(count[length]);
             if (free < 0) return false;
             next[length] = (next[length - 1U] + count[length - 1U]) << 1U;
+            if (count[length] != 0U) longest_ = length;
         }
-        table_.assign(std::size_t{1} << kLongest, 0U);      // 0: not a code
+        table_.assign(std::size_t{1} << longest_, 0U);      // 0: not a code
         for (std::size_t symbol = 0U; symbol < lengths.size(); ++symbol) {
             const unsigned length = lengths[symbol];
             if (length == 0U) continue;
@@ -66,13 +68,14 @@ public:
     }
     // The next symbol, or -1.
     int read(Bits& bits) const {
-        const auto found = table_[bits.peek(kLongest)];
+        const auto found = table_[bits.peek(longest_)];
         bits.skip(found & 15U);
         return found != 0U ? found >> 4U : -1;
     }
 
 private:
     static constexpr unsigned kLongest = 15U;
+    unsigned longest_ = 0U;
     std::vector<std::uint16_t> table_;
 };
 
@@ -111,14 +114,15 @@ void usual_codes(Code& symbols, Code& distances) {
     (void)distances.build(same);
 }
 
-bool read_block(Bits& bits, const Code& symbols, const Code& distances, std::vector<std::uint8_t>& out, std::size_t size) {
+// `at`: how much of `out` has been written.
+bool read_block(Bits& bits, const Code& symbols, const Code& distances, std::vector<std::uint8_t>& out, std::size_t& at) {
     for (;;) {
         const int symbol = symbols.read(bits);
         if (symbol < 0 || symbol > 285 || bits.past_end()) return false;
         if (symbol == 256) return true;
         if (symbol < 256) {
-            if (out.size() == size) return false;
-            out.push_back(static_cast<std::uint8_t>(symbol));
+            if (at == out.size()) return false;
+            out[at++] = static_cast<std::uint8_t>(symbol);
             continue;
         }
         // Repeats something: every four lengths, and every two distances, there is one more bit for the exact value.
@@ -130,16 +134,18 @@ bool read_block(Bits& bits, const Code& symbols, const Code& distances, std::vec
         if (code < 0 || code > 29) return false;
         const auto d = static_cast<unsigned>(code);
         const std::size_t distance = d < 4U ? d + 1U : ((2U + d % 2U) << (d / 2U - 1U)) + 1U + bits.take(d / 2U - 1U);
-        if (distance > out.size() || length > size - out.size()) return false;
-        for (std::size_t from = out.size() - distance, i = 0U; i < length; ++i) out.push_back(out[from + i]);
+        if (distance > at || length > out.size() - at) return false;
+        for (const auto end = at + length; at < end; ++at) out[at] = out[at - distance];
     }
 }
 
 }  // namespace
 
 std::vector<std::uint8_t> inflate(Bytes packed, std::size_t size) {
-    std::vector<std::uint8_t> out;
-    out.reserve(size);
+    // Two bits give 258 bytes at most. A damaged archive can promise anything.
+    if (size / 1032U > packed.size()) return {};
+    std::vector<std::uint8_t> out(size);
+    std::size_t at = 0U;
     Bits bits(packed);
     Code symbols, distances;
     for (bool last = false; !last;) {
@@ -148,16 +154,16 @@ std::vector<std::uint8_t> inflate(Bytes packed, std::size_t size) {
         if (kind == 0U) {
             bits.to_next_byte();
             const auto length = bits.take(16U), check = bits.take(16U);
-            if ((length ^ check) != 0xFFFFU || length > size - out.size()) return {};
-            for (unsigned i = 0U; i < length; ++i) out.push_back(static_cast<std::uint8_t>(bits.take(8U)));
+            if ((length ^ check) != 0xFFFFU || length > size - at) return {};
+            for (unsigned i = 0U; i < length; ++i) out[at++] = static_cast<std::uint8_t>(bits.take(8U));
         } else {
             if (kind == 1U) usual_codes(symbols, distances);
             else if (kind != 2U || !read_codes(bits, symbols, distances)) return {};
-            if (!read_block(bits, symbols, distances, out, size)) return {};
+            if (!read_block(bits, symbols, distances, out, at)) return {};
         }
         if (bits.past_end()) return {};
     }
-    if (out.size() != size) out.clear();
+    if (at != size) out.clear();
     return out;
 }
 

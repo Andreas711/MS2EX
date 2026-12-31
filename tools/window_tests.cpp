@@ -3,6 +3,7 @@
 
 #include "../src/platform/sdl3/sdl_platform.h"
 
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -259,11 +260,89 @@ void test_gamepad() {
     CHECK(SDL_DetachVirtualJoystick(id));
 }
 
+// Gamepads that come and go while the program runs. SDL can announce the same one twice: once when it is connected and once
+// when it has found out what its buttons are. Each is one player.
+void test_connecting() {
+    // Without the gamepads of the computer that runs this.
+    constexpr std::array kDrivers{SDL_HINT_XINPUT_ENABLED, SDL_HINT_JOYSTICK_HIDAPI, SDL_HINT_JOYSTICK_RAWINPUT, SDL_HINT_JOYSTICK_WGI,
+                                  SDL_HINT_JOYSTICK_DIRECTINPUT, SDL_HINT_JOYSTICK_GAMEINPUT};
+    for (const char* const driver : kDrivers) SDL_SetHint(driver, "0");
+    {
+        const auto window = open(640, 448);
+        struct Stick { SDL_JoystickID id; SDL_Joystick* open; };
+        const auto connect = [&](std::uint16_t product) {
+            SDL_VirtualJoystickDesc about;
+            SDL_INIT_INTERFACE(&about);
+            about.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+            about.vendor_id = 0x1234U;
+            about.product_id = product;         // another model, whose buttons SDL does not know yet
+            about.naxes = SDL_GAMEPAD_AXIS_COUNT;
+            about.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+            const auto id = SDL_AttachVirtualJoystick(&about);
+            const Stick stick{id, SDL_OpenJoystick(id)};
+            CHECK(id != 0U && stick.open != nullptr);
+            (void)window->poll_events();
+            return stick;
+        };
+        const auto disconnect = [&](const Stick& stick) {
+            SDL_CloseJoystick(stick.open);
+            CHECK(SDL_DetachVirtualJoystick(stick.id));
+            (void)window->poll_events();
+        };
+        // Start and the button for shooting at once: what the game gets.
+        const auto pressed = [&](const Stick& stick) {
+            for (const auto button : {SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_WEST}) CHECK(SDL_SetJoystickVirtualButton(stick.open, button, true));
+            (void)window->poll_events();
+            const auto state = window->read();
+            for (const auto button : {SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_WEST}) CHECK(SDL_SetJoystickVirtualButton(stick.open, button, false));
+            (void)window->poll_events();
+            CHECK(window->read() == hal::PadState{});
+            return state;
+        };
+        hal::PadState first{}, second{};
+        first.pads[0] = second.pads[1] = hal::kPadA;
+        first.start_select = hal::kStart1;
+        second.start_select = hal::kStart2;
+        const auto one = connect(1U);
+        CHECK(pressed(one) == first);
+        const auto two = connect(2U);
+        CHECK(pressed(one) == first && pressed(two) == second);
+        // The place of one that goes is free for the next.
+        disconnect(one);
+        CHECK(pressed(two) == second);
+        const auto three = connect(3U);
+        CHECK(pressed(three) == first && pressed(two) == second);
+        disconnect(two);
+        disconnect(three);
+    }
+    for (const char* const driver : kDrivers) SDL_ResetHint(driver);
+}
+
+// The graphics driver was exchanged while the game runs: the picture comes back, and as before.
+void test_lost_device() {
+    const auto window = open(1000, 700);
+    const auto frame = std::make_unique<hal::FrameBuffer>();
+    frame->pixels.fill(kGreen);
+    CHECK(window->present(*frame, "") && window->present(*frame, ""));
+    SDL_Event event{};
+    event.type = SDL_EVENT_RENDER_DEVICE_LOST;
+    CHECK(SDL_PushEvent(&event));
+    (void)window->poll_events();
+    CHECK(window->present(*frame, "a message") && window->present(*frame, ""));
+    const auto shown = read_back();
+    CHECK(shown.width == 1000 && shown.height == 700 && shown.black() == 1000 * 700 - 960 * 672 && shown.at(500, 350) == (kGreen & 0xFFFFFFU));
+    event = {};
+    event.type = SDL_EVENT_WINDOW_DISPLAY_CHANGED;
+    CHECK(SDL_PushEvent(&event) && window->poll_events().other_rate && !window->poll_events().other_rate);
+}
+
 }  // namespace
 
 int main() {
     test_keys();
+    test_lost_device();
     test_gamepad();
+    test_connecting();
     test_original(320, 224, 1);
     test_original(1000, 700, 3);
     test_original(1920, 1080, 4);

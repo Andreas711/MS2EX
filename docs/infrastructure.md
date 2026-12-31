@@ -323,6 +323,18 @@ translated code wrap around. The largest source file needs more than 1 GB of mem
 The checks accept the Linux programs with `--probe`, `--tool` and `--game`. MAME's recordings can come from another computer: `check_power_on.py` and
 `check_full_play.py` keep them with `--keep`.
 
+## Memory checking
+
+A build of its own with AddressSanitizer finds reads and writes beyond the end of something. It is about ten times slower. In PowerShell, after an ordinary build has fetched SDL3:
+
+```powershell
+cmake -S . -B build/asan -G "Visual Studio 17 2022" -A x64 "-DFETCHCONTENT_SOURCE_DIR_SDL3=$PWD/build/_deps/sdl3-src" "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /EHsc /fsanitize=address /Zi"
+cmake --build build/asan --config Release --parallel 4
+```
+
+Its programs need `clang_rt.asan_dynamic-x86_64.dll` from the compiler's folder beside them, and more stack than usual: `editbin /STACK:33554432` for each. The checks take them with `--tool`, `--tools`,
+`--probe` and `--game`, for example `python tools/check_four_players.py --tools build/asan/Release --frames 1000`.
+
 ## Known failures
 
 Two cases of the regression suite, `slope_melee` and `upper_body_2703`, replay recordings of old builds whose input no longer leads to the same

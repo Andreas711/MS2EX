@@ -12,6 +12,7 @@ namespace {
 
 constexpr std::uint32_t kOpaque = 0xFF000000U;
 constexpr int kMaxScale = 8;
+constexpr int kBandPixels = 0x8000;     // 128 KiB
 
 // Cells of the game's fix layer: solid black, which covers the outer columns and is a finished wipe, and the steps of a wipe.
 constexpr std::uint16_t kBlackCell = 0x0000U, kFirstWipeCell = 0x04E0U, kLastWipeCell = 0x04E8U;
@@ -222,72 +223,106 @@ void MovingPicture::draw(const Moves& moves, std::span<const Extra> extra, View 
     view.wide = view.wide && wide_;
     const bool continued = view.wide && view.continued && ends_[0].place >= 0 && ends_[1].place >= 0;
     const auto width = static_cast<std::size_t>(view.width);
-    const auto draw_place = [&](std::size_t place) {
+    // A few lines at a time, all sprites in each: what is painted over again and again then stays in the processor's cache.
+    const int band = std::max(kBandPixels / std::max(view.width, 1), 1);
+    std::array<Piece, 1024> pieces;
+    std::size_t count = 0U;
+    bool begun = false;
+    const auto paint = [&](bool ends) {
+        for (int from = first; from < last; from += band) {
+            const int to = std::min(from + band, last);
+            const auto lines = out.subspan(static_cast<std::size_t>(from - first) * width, static_cast<std::size_t>(to - from) * width);
+            for (int y = from; y < to && !begun; ++y)
+                std::fill_n(lines.data() + static_cast<std::size_t>(y - from) * width, width, backdrop_[static_cast<std::size_t>(y / scale)]);
+            for (auto& piece : std::span(pieces).first(count)) piece.picture->draw_piece(piece, view.width, scale, from, to, lines);
+            if (ends) draw_front(moves, view, continued, scale, from, to, lines);
+        }
+        begun = true;
+        count = 0U;
+    };
+    const auto add = [&](const MovingPicture& picture, std::size_t sprite, Move move) {
+        const auto begin = picture.begins_[sprite], end = picture.begins_[sprite + 1U];
+        if (begin == end) return;
+        // Rounded the same way to both sides of 0.
+        const int x = static_cast<int>(std::floor(move.x * static_cast<float>(scale) + 0.5F)) - view.left;
+        const int y = static_cast<int>(std::floor(move.y * static_cast<float>(scale) + 0.5F));
+        if (picture.spans_[picture.order_[begin]].line * scale + y >= last || (picture.spans_[picture.order_[end - 1U]].line + 1) * scale + y <= first) return;
+        if (count == pieces.size()) paint(false);
+        pieces[count++] = {&picture, begin, end, x, y};
+    };
+    const auto add_place = [&](std::size_t place) {
         for (const auto& other : extra)
-            if (other.behind == place && other.other != nullptr) other.other->draw_sprite(other.sprite, other.move, view, scale, first, last, out);
-        draw_sprite(place, moves[place], view, scale, first, last, out);
+            if (other.behind == place && other.other != nullptr) add(*other.other, other.sprite, other.move);
+        add(*this, place, moves[place]);
         if (!continued || place >= static_cast<std::size_t>(kPlaces)) return;
         // Behind everything that is in front of them, so that a figure can still walk before them.
         for (const std::size_t right : {0U, 1U}) {
             if (places_[place].x + (right != 0U ? 16 : 0) != ends_[right].x || !(of_plane_[place] || ends_[right].place == static_cast<int>(place))) continue;
             for (int away = 16; away < (right != 0U ? kWideRight : kWideLeft) + 16; away += 16)
-                draw_sprite(place, {moves[place].x + static_cast<float>(right != 0U ? away : -away), moves[place].y}, view, scale, first, last, out);
+                add(*this, place, {moves[place].x + static_cast<float>(right != 0U ? away : -away), moves[place].y});
         }
     };
     std::size_t strip = 0U;
-    const auto draw_strips = [&](std::size_t behind) {
-        for (; view.wide && strip < strips_ && behind_[strip] <= behind; ++strip) draw_place(static_cast<std::size_t>(kPlaces) + strip);
+    const auto add_strips_behind = [&](std::size_t place) {
+        for (; view.wide && strip < strips_ && behind_[strip] <= place; ++strip) add_place(static_cast<std::size_t>(kPlaces) + strip);
     };
-    for (int y = first; y < last; ++y)
-        std::fill_n(out.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y - first) * width), width, backdrop_[static_cast<std::size_t>(y / scale)]);
     for (std::size_t sprite = 0U; sprite < static_cast<std::size_t>(kPlaces); ++sprite) {
-        draw_strips(sprite);
-        if (view.wide || !only_wide_[sprite]) draw_place(sprite);
+        add_strips_behind(sprite);
+        if (view.wide || !only_wide_[sprite]) add_place(sprite);
     }
-    draw_strips(static_cast<std::size_t>(kPlaces));
-    // A view that goes beyond the scenery's end is black there.
+    add_strips_behind(static_cast<std::size_t>(kPlaces));
+    paint(true);
+}
+
+// What is in front of all sprites: the black beyond the scenery's end, and the text.
+void MovingPicture::draw_front(const Moves& moves, View view, bool continued, int scale, int first, int last, std::span<std::uint32_t> out) const {
+    const auto line = [&](int y) { return out.data() + static_cast<std::size_t>(y - first) * static_cast<std::size_t>(view.width); };
     for (const std::size_t right : {0U, 1U}) {
         if (!view.wide || continued || ends_[right].place < 0) continue;
         const int at = end_at(right, moves, scale);
         const int from = right != 0U ? std::clamp(std::max(at, (kScreenWidth - 8) * scale) - view.left, 0, view.width) : 0;
         const int to = right != 0U ? view.width : std::clamp(std::min(at, 8 * scale) - view.left, 0, view.width);
-        for (int y = first; y < last && from < to; ++y)
-            std::fill_n(out.begin() + static_cast<std::ptrdiff_t>(y - first) * static_cast<std::ptrdiff_t>(width) + from, to - from, kOpaque);
+        for (int y = first; y < last && from < to; ++y) std::fill_n(line(y) + from, to - from, kOpaque);
     }
     const int text = view.wide ? (view.width - kScreenWidth * scale) / 2 : -view.left;      // where it begins
     const int left = -((text + scale - 1) / scale) - 1, right = (view.width - text) / scale + 1;
-    for (int y = first; y < last; ++y) {
+    for (int y = first, next = first; y < last; y = next) {
         const auto row = static_cast<std::size_t>(y / scale);
+        next = std::min((y / scale + 1) * scale, last);
         if (!has_fix_[row]) continue;
-        auto* const line = out.data() + static_cast<std::size_t>(y - first) * width;
-        for (int x = left; x < right; ++x) {
+        const auto color_at = [&](int x) {
             const auto& side = sides_[row][x < kScreenWidth / 2 ? 0U : 1U];
             const bool outer = view.wide && (x < 8 || x >= kScreenWidth - 8);
-            const auto color = outer && side.covered ? side.pixels[static_cast<std::size_t>(x & 7)] : x >= 0 && x < kScreenWidth ? fix_[row][static_cast<std::size_t>(x)] : 0U;
-            const int x0 = std::max(text + x * scale, 0), x1 = std::min(text + (x + 1) * scale, view.width);
-            if (color != 0U && x0 < x1) std::fill_n(line + x0, x1 - x0, color);
+            return outer && side.covered ? side.pixels[static_cast<std::size_t>(x & 7)] : x >= 0 && x < kScreenWidth ? fix_[row][static_cast<std::size_t>(x)] : 0U;
+        };
+        for (int x = left; x < right;) {        // run by run
+            const auto color = color_at(x);
+            const int begin = x;
+            do ++x; while (x < right && color_at(x) == color);
+            const int x0 = std::max(text + begin * scale, 0), x1 = std::min(text + x * scale, view.width);
+            for (int at = y; at < next && color != 0U && x0 < x1; ++at) std::fill_n(line(at) + x0, x1 - x0, color);
         }
     }
 }
 
-void MovingPicture::draw_sprite(std::size_t sprite, Move move, View view, int scale, int first, int last, std::span<std::uint32_t> out) const {
-    if (begins_[sprite] == begins_[sprite + 1U]) return;
-    const int move_x = static_cast<int>(std::floor(move.x * static_cast<float>(scale) + 0.5F)) - view.left;     // the same way to both sides of 0
-    const int move_y = static_cast<int>(std::floor(move.y * static_cast<float>(scale) + 0.5F));
+// The piece's part of the lines [first, last), which follow those of the call before.
+void MovingPicture::draw_piece(Piece& piece, int width, int scale, int first, int last, std::span<std::uint32_t> out) const {
     std::array<std::uint32_t, 16U * kMaxScale> wide;
-    for (auto at = begins_[sprite]; at < begins_[sprite + 1U]; ++at) {
+    for (auto at = piece.next; at < piece.end; ++at) {
         const auto& span = spans_[order_[at]];
-        const int top = span.line * scale + move_y, from = std::max(top, first), to = std::min(top + scale, last);
-        if (from >= to) continue;
+        const int top = span.line * scale + piece.y, from = std::max(top, first), to = std::min(top + scale, last);
+        if (top >= last) return;            // they come from top to bottom
+        if (top + scale <= last) piece.next = at + 1U;
+        const int left = span.x * scale + piece.x;
+        if (from >= to || left >= width || left + 16 * scale <= 0) continue;
         for (std::size_t pixel = 0U; pixel < 16U; ++pixel) std::fill_n(wide.begin() + static_cast<std::ptrdiff_t>(pixel) * scale, scale, span.pixels[pixel]);
-        const int left = span.x * scale + move_x;
         for (unsigned opaque = span.opaque; opaque != 0U;) {        // run by run
             const int begin = std::countr_zero(opaque), length = std::countr_one(opaque >> begin);
             opaque &= ~(((1U << length) - 1U) << begin);
-            const int x0 = std::max(left + begin * scale, 0), x1 = std::min(left + (begin + length) * scale, view.width);
+            const int x0 = std::max(left + begin * scale, 0), x1 = std::min(left + (begin + length) * scale, width);
             if (x0 >= x1) continue;
             for (int y = from; y < to; ++y)
-                std::memcpy(out.data() + static_cast<std::ptrdiff_t>(y - first) * view.width + x0, wide.data() + (x0 - left), static_cast<std::size_t>(x1 - x0) * sizeof(std::uint32_t));
+                std::memcpy(out.data() + static_cast<std::ptrdiff_t>(y - first) * width + x0, wide.data() + (x0 - left), static_cast<std::size_t>(x1 - x0) * sizeof(std::uint32_t));
         }
     }
 }

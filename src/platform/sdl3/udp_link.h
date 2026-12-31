@@ -50,7 +50,8 @@ private:
     static bool same(const Address& a, const Address& b);
 
     std::uintptr_t socket_;
-    Address peer_{};
+    Address peer_{}, friend_{};
+    std::string knocked_{};         // whose address `friend_` is
     bool accepted_ = false, started_ = false;
     std::uint16_t port_ = 0U;
     std::string error_{};

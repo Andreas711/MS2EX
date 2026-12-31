@@ -86,7 +86,15 @@ bool SdlPlatform::open(const std::string& title, int scale, bool touch) {
     SDL_AddEventWatch(watch, this);
     window_.reset(SDL_CreateWindow(title.c_str(), video::kScreenWidth * scale, video::kScreenHeight * scale, flags));
     if (!window_) return false;
+    return make_renderer();
+}
+
+bool SdlPlatform::make_renderer() {
+    texture_.reset();
+    renderer_.reset();
+    presentation_set_ = false;
     renderer_.reset(SDL_CreateRenderer(window_.get(), nullptr));
+    if (renderer_ && waits_) (void)wait_for_screen(true);
     return renderer_ && prepare(video::kScreenWidth, video::kScreenHeight);
 }
 
@@ -194,12 +202,18 @@ WindowEvents SdlPlatform::poll_events() {
             break;
         }
         case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
             result.other_rate = true;
             break;
         case SDL_EVENT_RENDER_DEVICE_RESET:
             texture_.reset();               // made anew for the next picture
             break;
+        case SDL_EVENT_RENDER_DEVICE_LOST:  // the graphics driver was exchanged or gave up
+            (void)make_renderer();          // if that does not work, neither will the next picture
+            break;
         case SDL_EVENT_GAMEPAD_ADDED: {
+            // SDL can announce one twice: connected, and its buttons found out. It stays one player.
+            if (SDL_GetGamepadFromID(event.gdevice.which) != nullptr) break;
             const auto free = std::find(gamepads_.begin(), gamepads_.end(), nullptr);
             if (free != gamepads_.end()) free->reset(SDL_OpenGamepad(event.gdevice.which));
             break;
@@ -499,7 +513,10 @@ double SdlPlatform::refresh_rate() const {
     return mode != nullptr ? static_cast<double>(mode->refresh_rate) : 0.0;
 }
 
-bool SdlPlatform::wait_for_screen(bool wait) { return SDL_SetRenderVSync(renderer_.get(), wait ? 1 : 0); }
+bool SdlPlatform::wait_for_screen(bool wait) {
+    waits_ = wait;
+    return SDL_SetRenderVSync(renderer_.get(), wait ? 1 : 0);
+}
 
 bool SdlPlatform::present_enlarged(std::span<const std::uint32_t> pixels, int width, int scale, std::string_view message) {
     return show(width, video::kScreenHeight * scale, message, [&](int y, std::uint32_t* out) { std::copy_n(pixels.data() + static_cast<std::ptrdiff_t>(y) * width, width, out); });

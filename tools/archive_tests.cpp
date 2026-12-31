@@ -198,6 +198,34 @@ void test_loader() {
     std::filesystem::remove_all(directory, error);
 }
 
+// Names and files as players have them, not as they should be.
+void test_files() {
+    const auto directory = std::filesystem::temp_directory_path() / std::filesystem::path(u8"mslug2 file tests \u03A9\u30E1");
+    std::error_code error;
+    std::filesystem::remove_all(directory, error);
+    const auto text = [&](const std::filesystem::path& path) {
+        const auto data = read_file(path);
+        return std::string(data.begin(), data.end());
+    };
+    // The folder is made, too. What was there stays until the new file is complete, and nothing else is left.
+    const auto file = directory / "save" / "options.txt";
+    CHECK(write_file(file, "one") && text(file) == "one" && write_file(file, "two\n") && text(file) == "two\n");
+    CHECK(std::distance(std::filesystem::directory_iterator(directory / "save"), std::filesystem::directory_iterator{}) == 1);
+    std::filesystem::create_directories(directory / "blocked.new");
+    CHECK(!write_file(directory / "blocked", "") && !write_file(directory / "save", "a folder") && !std::filesystem::exists(directory / "save.new"));
+    CHECK(read_file(directory).empty() && read_file(directory / "save").empty() && read_file(directory / "nothing").empty() && read_file({}).empty());
+    // UTF-8, or no path at all.
+    CHECK(to_path("a/\xCE\xA9") == std::filesystem::path(u8"a/\u03A9") && shown(to_path("a/\xCE\xA9")) == "a/\xCE\xA9" && to_path("").empty());
+    (void)shown(to_path("fl\xE4" "che.png"));           // as an old editor writes it
+#ifdef _WIN32
+    CHECK(to_path("fl\xE4" "che.png").empty());
+    CHECK(!shown(std::filesystem::path(std::wstring(L"half ") + static_cast<wchar_t>(0xD800))).empty());
+#endif
+    // A few bytes cannot become four gigabytes, whatever the archive says.
+    CHECK(inflate(kUsual, 0xFFFFFFFFU).empty());
+    std::filesystem::remove_all(directory, error);
+}
+
 void test_rom_set(const std::filesystem::path& zip, const std::filesystem::path& extracted) {
     FileStorage packed, files;
     std::string message;
@@ -220,6 +248,7 @@ int main(int argc, char** argv) {
     test_archive();
     test_damage();
     test_loader();
+    test_files();
     if (argc == 3) test_rom_set(argv[1], argv[2]);
     if (failures == 0) std::cout << "archive_tests: all passed\n";
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

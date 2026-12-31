@@ -54,10 +54,26 @@ constexpr auto kLevels = [] {
     return table;
 }();
 
-bool covers_line(int line, int y, int rows) noexcept {
-    if (rows >= 0x20) return true;   // 32 tiles and more fill all 512 lines
-    const int last = (y + rows * 16 - 1) & 0x1FF;
-    return last >= y ? (line >= y && line <= last) : (line >= y || line <= last);
+// 32 tiles and more fill all 512 lines.
+bool covers_line(int line, int y, int rows) noexcept { return ((line - y) & 0x1FF) < rows * 16; }
+
+// kSpread[b]: bit n of b as the lowest bit of nibble n.
+constexpr auto kSpread = [] {
+    std::array<std::uint32_t, 256> table{};
+    for (std::uint32_t byte = 0; byte < 256U; ++byte)
+        for (std::uint32_t bit = 0; bit < 8U; ++bit) table[byte] |= (byte >> bit & 1U) << bit * 4U;
+    return table;
+}();
+
+std::uint32_t reversed_nibbles(std::uint32_t value) noexcept {
+    value = (value >> 4U & 0x0F0F0F0FU) | (value & 0x0F0F0F0FU) << 4U;
+    value = (value >> 8U & 0x00FF00FFU) | (value & 0x00FF00FFU) << 8U;
+    return std::rotl(value, 16);
+}
+
+unsigned reversed_bits(unsigned value) noexcept {     // 16 of them
+    return static_cast<unsigned>(kReverseNibble[value & 0xFU] << 12U | kReverseNibble[value >> 4U & 0xFU] << 8U |
+                                 kReverseNibble[value >> 8U & 0xFU] << 4U | kReverseNibble[value >> 12U & 0xFU]);
 }
 
 }  // namespace
@@ -86,22 +102,32 @@ std::uint32_t palette_word_to_rgb(std::uint16_t word, bool shadow) noexcept {
     return r << 16U | g << 8U | b;
 }
 
+void palette_to_rgb(std::span<const std::uint16_t> palette, bool shadow, const LineIndices& line, std::uint32_t* out) noexcept {
+    for (const auto index : line) *out++ = palette_word_to_rgb(palette[index], shadow);
+}
+
 void ReferenceRenderer::select_sprites(const LspcState& state, int line) noexcept {
     count_ = 0;
-    int y = 0, rows = 0;
+    bool covers = false;
     for (int sprite = 0; sprite < kSpritesPerScreen; ++sprite) {
         const auto scb3 = state.vram[0x8200U + static_cast<unsigned>(sprite)];
-        if ((scb3 & 0x40U) == 0U) {
-            y = 0x200 - (scb3 >> 7U);
-            rows = scb3 & 0x3F;
-        }
-        if (rows == 0 || !covers_line(line, y, rows)) continue;
+        if ((scb3 & 0x40U) == 0U) covers = covers_line(line, 0x200 - (scb3 >> 7U), scb3 & 0x3F);
+        if (!covers) continue;
         sprites_[static_cast<std::size_t>(count_++)] = static_cast<std::uint16_t>(sprite);
         if (count_ == kSpritesPerLine) break;
     }
 }
 
-// Calls emit(sprite, x, colors, opaque) for what each sprite shows on the line: 16 colors at most, from pixel x on.
+// What a sprite shows on a line: 16 pixels at most, 4 bits each, and which of them are not transparent.
+struct ReferenceRenderer::Pixels {
+    std::array<std::uint32_t, 2> nibbles{};
+    unsigned palette = 0U, opaque = 0U;
+    [[nodiscard]] std::uint16_t color(unsigned pixel) const noexcept {
+        return static_cast<std::uint16_t>(palette | (nibbles[pixel >> 3U] >> (pixel & 7U) * 4U & 0x0FU));
+    }
+};
+
+// Calls emit(sprite, x, pixels) for what each sprite shows on the line, from pixel x on.
 template <int Left, int Right, typename Emit>
 void ReferenceRenderer::visit_sprites(const LspcState& state, hal::TileSource& tiles, int line, Emit&& emit) const noexcept {
     // Sprites, lowest number first; the state of a sticky chain carries over from entry to entry.
@@ -136,7 +162,7 @@ void ReferenceRenderer::visit_sprite(const LspcState& state, hal::TileSource& ti
         if (x >= kScreenWidth + Right && x <= 0x1F0 - Left) return;
         // Checked again because VRAM may have changed since the selection. A height of 0 covers every line here, which
         // only the repeated sprite 0 can reach: MAME shows it, and so does this renderer.
-        if (!covers_line(line, y, rows)) return;
+        if (rows != 0 && !covers_line(line, y, rows)) return;
 
         // Source line within the 32-tile column. The lower half mirrors the upper half's shrink pattern.
         const unsigned column_line = static_cast<unsigned>(line - y) & 0x1FFU;
@@ -175,18 +201,30 @@ void ReferenceRenderer::visit_sprite(const LspcState& state, hal::TileSource& ti
         };
         const unsigned p0 = plane(data.planes01, 0U), p1 = plane(data.planes01, 1U);
         const unsigned p2 = plane(data.planes23, 0U), p3 = plane(data.planes23, 1U);
-        const auto palette = static_cast<unsigned>(attribute >> 8U) << 4U;
-        const bool flip = (attribute & 0x01U) != 0U;
-        std::array<std::uint16_t, 16> colors;
-        unsigned count = 0U, opaque = 0U;
-        for (unsigned i = 0; i < 16U; ++i) {
-            if ((kShrinkX[shrink_x] >> i & 1U) == 0U) continue;
-            const unsigned bit = flip ? 15U - i : i;
-            const unsigned color = (p0 >> bit & 1U) | (p1 >> bit & 1U) << 1U | (p2 >> bit & 1U) << 2U | (p3 >> bit & 1U) << 3U;
-            colors[count] = static_cast<std::uint16_t>(palette | color);
-            opaque |= (color != 0U ? 1U : 0U) << count++;
+        Pixels pixels;
+        pixels.opaque = p0 | p1 | p2 | p3;
+        if (pixels.opaque == 0U) return;
+        const auto eight = [&](unsigned from) {
+            return kSpread[p0 >> from & 0xFFU] | kSpread[p1 >> from & 0xFFU] << 1U | kSpread[p2 >> from & 0xFFU] << 2U | kSpread[p3 >> from & 0xFFU] << 3U;
+        };
+        pixels.nibbles = {eight(0U), eight(8U)};
+        if ((attribute & 0x01U) != 0U) {
+            pixels.nibbles = {reversed_nibbles(pixels.nibbles[1]), reversed_nibbles(pixels.nibbles[0])};
+            pixels.opaque = reversed_bits(pixels.opaque);
         }
-        if (opaque != 0U) emit(number, x >= 0x1F0 - Left ? x - 0x200 : x, colors, opaque);
+        if (shrink_x != 0x0FU) {
+            Pixels kept;
+            unsigned count = 0U;
+            for (unsigned left = kShrinkX[shrink_x]; left != 0U; left &= left - 1U, ++count) {
+                const auto pixel = static_cast<unsigned>(std::countr_zero(left));
+                kept.nibbles[count >> 3U] |= (pixels.nibbles[pixel >> 3U] >> (pixel & 7U) * 4U & 0x0FU) << (count & 7U) * 4U;
+                kept.opaque |= (pixels.opaque >> pixel & 1U) << count;
+            }
+            if (kept.opaque == 0U) return;
+            pixels = kept;
+        }
+        pixels.palette = static_cast<unsigned>(attribute >> 8U) << 4U;
+        emit(number, x >= 0x1F0 - Left ? x - 0x200 : x, pixels);
     }
 }
 
@@ -201,6 +239,7 @@ void draw_fix_line(const LspcState& state, hal::TileSource& tiles, int line, Lin
         const auto* tile = tiles.fix_tile(static_cast<std::uint16_t>(cell & 0x0FFFU));
         if (tile == nullptr) continue;
         const auto palette = static_cast<unsigned>(cell >> 12U) << 4U;
+        if ((tile[tile_row] | tile[0x08U + tile_row] | tile[0x10U + tile_row] | tile[0x18U + tile_row]) == 0U) continue;
         for (unsigned pair = 0; pair < 4U; ++pair) {
             const auto data = tile[pair_offsets[pair] + tile_row];
             const auto at = static_cast<std::size_t>(column * 8U + pair * 2U);
@@ -215,22 +254,35 @@ void draw_fix_line(const LspcState& state, hal::TileSource& tiles, int line, Lin
 void ReferenceRenderer::draw_line(const LspcState& state, hal::TileSource& tiles, int line,
                                   LineIndices& out) const noexcept {
     out.fill(kBackdropColor);
-    visit_sprites<0, 0>(state, tiles, line, [&out](unsigned, int x, const std::array<std::uint16_t, 16>& colors, unsigned opaque) {
+    visit_sprites<0, 0>(state, tiles, line, [&out](unsigned, int x, const Pixels& pixels) {
+        unsigned opaque = pixels.opaque;
+        if (x < 0) opaque &= 0xFFFFU << -x;
+        else if (x > kScreenWidth - 16) opaque &= 0xFFFFU >> (x - (kScreenWidth - 16));
+        if (opaque == 0xFFFFU) {
+            auto* at = out.data() + x;
+            for (auto nibbles : pixels.nibbles)
+                for (unsigned pixel = 0U; pixel < 8U; ++pixel, nibbles >>= 4U) *at++ = static_cast<std::uint16_t>(pixels.palette | (nibbles & 0x0FU));
+            return;
+        }
         for (; opaque != 0U; opaque &= opaque - 1U) {
             const auto pixel = static_cast<unsigned>(std::countr_zero(opaque));
-            const int at = x + static_cast<int>(pixel);
-            if (at >= 0 && at < kScreenWidth) out[static_cast<std::size_t>(at)] = colors[pixel];
+            out[static_cast<std::size_t>(x + static_cast<int>(pixel))] = pixels.color(pixel);
         }
     });
     draw_fix_line(state, tiles, line, out);
 }
 
+void ReferenceRenderer::set_span(SpriteSpan& span, unsigned sprite, int x, const Pixels& pixels) noexcept {
+    span.sprite = static_cast<std::uint16_t>(sprite);
+    span.x = static_cast<std::int16_t>(x);
+    span.opaque = static_cast<std::uint16_t>(pixels.opaque);
+    for (unsigned pixel = 0U; pixel < 16U; ++pixel) span.colors[pixel] = pixels.color(pixel);
+}
+
 std::size_t ReferenceRenderer::read_line(const LspcState& state, hal::TileSource& tiles, int line, LineSpans& spans,
                                          LineIndices& fix, bool wide) const noexcept {
     std::size_t count = 0U;
-    const auto take = [&](unsigned sprite, int x, const std::array<std::uint16_t, 16>& colors, unsigned opaque) {
-        spans[count++] = {static_cast<std::uint16_t>(sprite), static_cast<std::int16_t>(x), static_cast<std::uint16_t>(opaque), colors};
-    };
+    const auto take = [&](unsigned sprite, int x, const Pixels& pixels) { set_span(spans[count++], sprite, x, pixels); };
     if (wide) visit_sprites<kWideLeft, kWideRight>(state, tiles, line, take);
     else visit_sprites<kSpanMargin, kSpanMargin>(state, tiles, line, take);
     fix.fill(0U);
@@ -245,8 +297,8 @@ std::size_t ReferenceRenderer::read_columns(const LspcState& state, hal::TileSou
         const Shape shape{state.vram[0x8400U + column.sprite] >> 7U, 0x200 - (column.position_and_height >> 7U), column.position_and_height & 0x3F,
                           scb2 >> 8U & 0x0FU, scb2 & 0xFFU};
         if (shape.rows == 0) continue;
-        visit_sprite<kWideLeft, kWideRight>(state, tiles, line, column.sprite, column.sprite, shape, [&](unsigned sprite, int x, const std::array<std::uint16_t, 16>& colors, unsigned opaque) {
-            if (count < spans.size()) spans[count++] = {static_cast<std::uint16_t>(sprite), static_cast<std::int16_t>(x), static_cast<std::uint16_t>(opaque), colors};
+        visit_sprite<kWideLeft, kWideRight>(state, tiles, line, column.sprite, column.sprite, shape, [&](unsigned sprite, int x, const Pixels& pixels) {
+            if (count < spans.size()) set_span(spans[count++], sprite, x, pixels);
         });
     }
     return count;

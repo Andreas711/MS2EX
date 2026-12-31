@@ -85,6 +85,7 @@ private:
     };
 
     static constexpr std::size_t kDepth = 24U;      // of an expression
+    static constexpr std::size_t kMostOps = 100000U;
 
     struct Context {
         recomp::CartridgeRam& ram;

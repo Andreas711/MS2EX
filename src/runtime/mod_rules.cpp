@@ -271,7 +271,11 @@ private:
         binary(0U);
         return {first, static_cast<std::uint32_t>(rules_.ops_.size()) - first};
     }
-    void push(Do what, std::int64_t value = 0) { rules_.ops_.push_back({what, value}); }
+    void push(Do what, std::int64_t value = 0) {
+        // Names made of names that are made of names can become very long.
+        if (rules_.ops_.size() >= ModRules::kMostOps) throw std::string("all rules together are too long");
+        rules_.ops_.push_back({what, value});
+    }
     void grow() {
         if (++depth_ > ModRules::kDepth) throw std::string("the calculation is too long");
     }

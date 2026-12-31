@@ -40,9 +40,7 @@
 #include <string_view>
 #include <vector>
 
-#ifdef __ANDROID__
-#include <SDL3/SDL_main.h>
-#endif
+#include <SDL3/SDL_main.h>      // on Windows the command line comes in UTF-8 through it
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -74,7 +72,8 @@ struct Options {
     bool saves() const { return chosen.is_on("scores") && (!chosen.get("save").empty() || !automated()); }
 };
 
-std::filesystem::path to_path(std::string_view text) { return std::u8string(text.begin(), text.end()); }
+using mslug2::runtime::shown;
+using mslug2::runtime::to_path;
 
 mslug2::runtime::OperatorSettings operator_settings(const mslug2::runtime::PlayerOptions& chosen) {
     mslug2::runtime::OperatorSettings settings;
@@ -196,7 +195,7 @@ bool save_diagnostics(const std::filesystem::path& directory, const std::string&
     if (!mods.empty()) report << "Mods: " << mods << '\n';
     report.flush();
     const bool ok = data_ok && static_cast<bool>(report);
-    if (!ok) std::cerr << "MSlug2: could not write diagnostics in " << directory << '\n';
+    if (!ok) std::cerr << "MSlug2: could not write diagnostics in " << shown(directory) << '\n';
     return ok;
 }
 
@@ -209,11 +208,9 @@ std::vector<std::string> read_choice(const std::filesystem::path& path) {
     return ids;
 }
 void write_choice(const std::filesystem::path& path, const std::vector<std::string>& ids) {
-    std::error_code error;
-    if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), error);
-    std::ofstream file(path, std::ios::trunc);
-    for (const auto& id : ids) file << id << '\n';
-    if (!file.flush()) std::cerr << "MSlug2: could not keep the choice of mods in " << path << '\n';
+    std::string lines;
+    for (const auto& id : ids) lines += id + '\n';
+    if (!mslug2::runtime::write_file(path, lines)) std::cerr << "MSlug2: could not keep the choice of mods in " << shown(path) << '\n';
 }
 
 // Presses anything, and Start and a coin now and then.
@@ -258,11 +255,7 @@ std::string read_line(const std::filesystem::path& path) {
     std::getline(file, line);
     return line.size() <= 60U ? line : "";
 }
-void write_line(const std::filesystem::path& path, const std::string& line) {
-    std::error_code error;
-    std::filesystem::create_directories(path.parent_path(), error);
-    std::ofstream(path, std::ios::trunc) << line << '\n';
-}
+void write_line(const std::filesystem::path& path, const std::string& line) { (void)mslug2::runtime::write_file(path, line + '\n'); }
 
 // What was chosen before, in the folder `home`.
 mslug2::runtime::PlayerOptions read_options(const std::filesystem::path& home) {
@@ -278,11 +271,9 @@ mslug2::runtime::PlayerOptions read_options(const std::filesystem::path& home) {
     return kept;
 }
 void write_options(const std::filesystem::path& home, const mslug2::runtime::PlayerOptions& kept) {
-    std::error_code error;
-    std::filesystem::create_directories(home / "save", error);
-    std::ofstream file(home / "save/options.txt", std::ios::trunc);
-    kept.write(file);
-    if (!file.flush()) std::cerr << "MSlug2: could not keep the options in " << home / "save" << '\n';
+    std::ostringstream text;
+    kept.write(text);
+    if (!mslug2::runtime::write_file(home / "save/options.txt", text.str())) std::cerr << "MSlug2: could not keep the options in " << shown(home / "save") << '\n';
 }
 
 constexpr const char* kUsage =
@@ -371,8 +362,8 @@ bool parse_options(int argc, char** argv, Options& options) {
             const auto [end, code] = std::from_chars(value.data(), value.data() + value.size(), out);
             return code == std::errc{} && end == value.data() + value.size() && out >= low && out <= high;
         };
-        if (name == "--roms") { options.roms = value; options.roms_explicit = true; (void)chosen.set("roms", value); }
-        else if (name == "--diagnostics-dir") options.diagnostics = value;
+        if (name == "--roms") { options.roms = to_path(value); options.roms_explicit = true; (void)chosen.set("roms", value); }
+        else if (name == "--diagnostics-dir") options.diagnostics = to_path(value);
         else if (name == "--card") { chosen.set_on("card", true); (void)chosen.set("card-file", value); }
         else if (name == "--mods") { options.mods = mslug2::runtime::split_mod_list(value); options.mods_explicit = true; }
         else if (name == "--screenshot") options.screenshot = value;
@@ -415,7 +406,7 @@ void locate_game(Options& options) {
     if (found({}, true)) return;
     const char* base = SDL_GetBasePath();
     if (!base) return;
-    options.program = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(base)));
+    options.program = to_path(base);
     if (found(options.program, true)) return;
     for (auto directory = options.program.parent_path(); !found(directory, false); directory = directory.parent_path())
         if (directory == directory.parent_path()) return;
@@ -435,19 +426,8 @@ void leave_own_console() {
 #endif
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
+int play(Options& options) {
     using namespace mslug2;
-#ifdef __ANDROID__
-    platform::write_to_log();
-#endif
-    Options options;
-    if (!parse_options(argc, argv, options)) {
-        std::cerr << kUsage;
-        return EXIT_FAILURE;
-    }
-    leave_own_console();
     locate_game(options);
     // The place that was chosen in the menu, unless it is gone.
     const auto use_chosen_game = [&options](const std::filesystem::path& home) {
@@ -490,16 +470,18 @@ int main(int argc, char** argv) {
         const auto beside_roms = std::filesystem::absolute(options.roms, error).lexically_normal().parent_path().parent_path() / "mods";
         return !std::filesystem::is_directory(usual, error) && std::filesystem::is_directory(beside_roms, error) ? beside_roms : usual;
     };
-    const bool default_diagnostics = options.diagnostics.empty();
-    if (default_diagnostics) options.diagnostics = build_dir;
-    std::error_code path_error;
-    const auto allowed = std::filesystem::weakly_canonical(build_dir, path_error);
-    if (path_error) { std::cerr << "MSlug2: cannot resolve build directory\n"; return EXIT_FAILURE; }
-    const auto diagnostic_dir = std::filesystem::weakly_canonical(options.diagnostics, path_error);
-    const auto relative = diagnostic_dir.lexically_relative(allowed);
-    if (path_error || relative.empty() || *relative.begin() == ".." ||
-        (!default_diagnostics && !std::filesystem::is_directory(diagnostic_dir))) {
-        std::cerr << "MSlug2: diagnostics directory must exist inside build/\n"; return EXIT_FAILURE;
+    auto diagnostic_dir = build_dir;
+    bool captures_apart = false;        // each in a folder of its own
+    if (!options.diagnostics.empty()) {
+        std::error_code error;
+        const auto allowed = std::filesystem::weakly_canonical(build_dir, error);
+        if (!error) diagnostic_dir = std::filesystem::weakly_canonical(options.diagnostics, error);
+        const auto relative = diagnostic_dir.lexically_relative(allowed);
+        if (error || relative.empty() || *relative.begin() == ".." || !std::filesystem::is_directory(diagnostic_dir, error)) {
+            std::cerr << "MSlug2: diagnostics directory must exist inside build/\n";
+            return EXIT_FAILURE;
+        }
+        captures_apart = diagnostic_dir != allowed;
     }
     runtime::FileStorage storage;
     runtime::ModSet mods;
@@ -620,7 +602,11 @@ int main(int argc, char** argv) {
     std::vector<SlowdownEvent> switches;
     session->set_pacing(slowdown ? runtime::Pacing::original : runtime::Pacing::fixed);
     auto start = first_scene(chosen);
-    if (!session->power_on(start)) { std::cerr << "MSlug2: cartridge boot failed\n"; return EXIT_FAILURE; }
+    const auto cannot_begin = [&options] {
+        report_failure(options, "The game could not be started. Please report this.");
+        return EXIT_FAILURE;
+    };
+    if (!session->power_on(start)) return cannot_begin();
     hal::FramePacer pacer;
     // The smooth or wide display, made anew for each choice of mods.
     std::optional<platform::Workers> workers;
@@ -681,7 +667,7 @@ int main(int argc, char** argv) {
         inputs.push_back(event);
         if (options.record.empty()) return;
         if (inputs.size() == 1U) {      // the game has begun anew
-            record = std::ofstream(options.record, std::ios::trunc);
+            record = std::ofstream(to_path(options.record), std::ios::trunc);
             if (const auto found = found_at_start(); !found.empty()) record << found << ',';
         } else {
             record << ',';
@@ -816,15 +802,15 @@ int main(int argc, char** argv) {
 
     const auto capture_current_frame = [&] {
         auto directory = diagnostic_dir;
-        if (!options.diagnostics.empty() && diagnostic_dir != allowed) {
+        if (captures_apart) {
+            std::error_code capture_error;
             // Monitored play sessions keep every manual capture, including across F5 restarts.
             do {
                 ++capture_number;
                 std::ostringstream name;
                 name << "capture_" << std::setfill('0') << std::setw(4) << capture_number;
                 directory = diagnostic_dir / name.str();
-            } while (std::filesystem::exists(directory));
-            std::error_code capture_error;
+            } while (std::filesystem::exists(directory, capture_error));
             if (!std::filesystem::create_directory(directory, capture_error)) {
                 notice = "Could not create capture directory.";
                 notice_frames = 120U;
@@ -835,7 +821,7 @@ int main(int argc, char** argv) {
         update_frame();
         const bool saved = save_diagnostics(directory, "native_capture", description, *session, inputs, switches, start, slowdown_at_start,
                                             found_at_start(), mod_names());
-        const bool image_saved = platform::save_bmp(frame->pixels, video::kScreenWidth, (directory / "native_capture.bmp").string());
+        const bool image_saved = platform::save_bmp(frame->pixels, video::kScreenWidth, shown(directory / "native_capture.bmp"));
         notice = saved && image_saved ? "Capture saved in build/." : "Could not save capture.";
         notice_frames = 120U;
     };
@@ -908,7 +894,7 @@ int main(int argc, char** argv) {
             events.mods = choice == Choice::mods;
             events.online = choice == Choice::online;
         }
-        if (events.other_rate && display.smooth) use_display();
+        if (events.other_rate && display.smooth && !screen->suits_screen()) use_display();
         if (events.online && !menu.is_open() && !online_menu.is_open()) {
             if (!playing_online()) {
                 update_frame();
@@ -985,7 +971,7 @@ int main(int argc, char** argv) {
                 notice = card_problem + '.';
                 notice_frames = 480U;
             }
-            if (!session->power_on(start)) { std::cerr << "MSlug2: cartridge boot failed\n"; return EXIT_FAILURE; }
+            if (!session->power_on(start)) return cannot_begin();
             message.clear();
             inputs.clear();
             switches.clear();
@@ -1097,7 +1083,7 @@ int main(int argc, char** argv) {
         else if (options.unpaced) for (const double phase : {0.0, 0.25, 0.5, 0.75}) good = good && screen->show_at(*smooth, phase, text);
         else good = screen->show(*smooth, next_begins, text);
         if (!good) {
-            std::cerr << "MSlug2: " << platform.error() << '\n';
+            report_failure(options, "The picture cannot be shown any more: " + platform.error());
             return EXIT_FAILURE;
         }
         if (notice_frames != 0U) --notice_frames;
@@ -1137,4 +1123,24 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+#ifdef __ANDROID__
+    mslug2::platform::write_to_log();
+#endif
+    Options options;
+    if (!parse_options(argc, argv, options)) {
+        std::cerr << kUsage;
+        return EXIT_FAILURE;
+    }
+    leave_own_console();
+    try {
+        return play(options);
+    } catch (const std::exception& error) {     // the memory, or a name of a file that cannot be used
+        report_failure(options, std::string("Something went wrong: ") + error.what());
+        return EXIT_FAILURE;
+    }
 }

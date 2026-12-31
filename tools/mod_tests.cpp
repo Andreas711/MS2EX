@@ -330,6 +330,30 @@ void test_pictures() {
     CHECK(!shelf.load({"wrong"}) && shelf.said("16 x 32"));
 }
 
+// The game has to start with whatever a player finds in the folder of mods.
+void test_odd_mods() {
+    Shelf shelf;
+    // Written by an editor that does not know UTF-8.
+    shelf.mod("umlaut", "name = Fl\xE4" "che\nsprite 0x100000 palette 1 = \"fl\xE4" "che.png\"\n");
+    CHECK(!shelf.load({"umlaut"}) && !shelf.mods.messages.empty() && shelf.mods.active.empty());
+    // Sprites that another line has written over, up to the end of the ROM.
+    shelf.mod("broken", "byte 0x19D0DA = 1\nsprite 0x19D0DA palette 1 = \"a.png\"\n");
+    shelf.file("broken/a.png", make_png(1U, 1U, 8U, 6U, {0U, 0U, 0U, 0U, 255U}));
+    CHECK(!shelf.load({"broken"}) && shelf.said("is broken"));
+    // Every name twice as long as the one before: a thousand million steps.
+    std::string rules = "let n0 = random(9)\n";
+    for (int i = 1; i <= 30; ++i) rules += "let n" + std::to_string(i) + " = n" + std::to_string(i - 1) + " + n" + std::to_string(i - 1) + "\n";
+    shelf.mod("long", rules + "frame: p1_ammo = n30\n");
+    CHECK(!shelf.load({"long"}) && shelf.said("too long"));
+    // Folders whose names this language of Windows does not know, and files among them.
+    std::filesystem::create_directories(shelf.directory / std::filesystem::path(u8"\u30E1\u30BF\u30EB \u03A9 \u0416"));
+    std::ofstream(shelf.directory / std::filesystem::path(u8"\u30E1.txt")) << "x";
+#ifdef _WIN32
+    std::filesystem::create_directories(shelf.directory / std::filesystem::path(std::wstring(L"half ") + static_cast<wchar_t>(0xD800)));
+#endif
+    CHECK(find_mods(shelf.directory).size() == 3U && find_mods(shelf.directory / "nowhere").empty());
+}
+
 void test_menu() {
     ModMenu menu;
     const auto press = [&menu](std::uint8_t button) {
@@ -491,6 +515,7 @@ int main() {
     test_rules();
     test_loader();
     test_pictures();
+    test_odd_mods();
     test_menu();
     test_second_pair();
     if (failures != 0) return EXIT_FAILURE;

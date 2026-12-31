@@ -31,8 +31,8 @@ Advanced display).
 
 ## Cost
 
-On the development PC a display period (16.9 ms) takes about 1.1 ms without it and 2.2 to 2.4 ms with it, and each picture at
-1280x896 another 1.1 ms of one processor core, which is divided among up to four.
+On the development PC a display period (16.9 ms) takes about 0.7 ms without it and 1.6 to 1.8 ms with it, and each picture at
+1280x896 another 0.8 to 1 ms of one processor core, which is divided among up to four.
 
 ## For developers
 

@@ -26,8 +26,10 @@ std::uint8_t shrunk_source_line(std::uint8_t shrink, std::uint8_t line) noexcept
 
 // 0x00RRGGBB of a palette word, through the DAC's resistor ladder (dark bit 15; `shadow` darkens the whole screen).
 std::uint32_t palette_word_to_rgb(std::uint16_t word, bool shadow) noexcept;
+// The same for a whole line of palette entries, kScreenWidth pixels.
+void palette_to_rgb(std::span<const std::uint16_t> palette, bool shadow, const LineIndices& line, std::uint32_t* out) noexcept;
 
-// What one sprite shows on one line: up to 16 pixels from `x` on, as palette entries; 0 where it is transparent.
+// What one sprite shows on one line: up to 16 pixels from `x` on, as palette entries.
 struct SpriteSpan {
     std::uint16_t sprite = 0U;      // kSpritesPerScreen for sprite 0 when the chip draws it once more at the end
     std::int16_t x = 0;
@@ -59,6 +61,8 @@ public:
 private:
     template <int Left, int Right, typename Emit>
     void visit_sprites(const LspcState& state, hal::TileSource& tiles, int line, Emit&& emit) const noexcept;
+    struct Pixels;
+    static void set_span(SpriteSpan& span, unsigned sprite, int x, const Pixels& pixels) noexcept;
     struct Shape { int x = 0, y = 0, rows = 0; unsigned shrink_x = 0U, shrink_y = 0U; };
     template <int Left, int Right, typename Emit>
     static void visit_sprite(const LspcState& state, hal::TileSource& tiles, int line, unsigned sprite, unsigned number, const Shape& shape, Emit&& emit) noexcept;

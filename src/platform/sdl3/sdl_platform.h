@@ -43,7 +43,7 @@ struct WindowEvents {
     std::optional<std::string> file{};  // the answer to ask_for_file
     bool menu = false;      // the menu for machines without a keyboard: Android's back, a gamepad's button for it or its guide button, or its place on a touch screen
     bool returned = false;  // the program was in the background and is seen again
-    bool other_rate = false;            // the screen shows another number of pictures per second now
+    bool other_rate = false;            // the screen may show another number of pictures per second now, or the window is on another one
     struct Tap { int x = 0, y = 0; };   // in the original's 320x224 pixels, where the host's menus are drawn
     std::optional<Tap> tap{};           // a finger on the picture while a menu is open
 };
@@ -104,6 +104,8 @@ private:
     // Has the texture ready for a picture of this size, and one more column beside it: where a filled window takes the average of
     // neighbouring pixels, the last one needs a neighbour as well.
     bool prepare(int width, int height);
+    // Also when the one there was is lost.
+    bool make_renderer();
     // Shows a picture; line(y, out) writes the pixels of its line y.
     template <typename Line> bool show(int width, int height, std::string_view message, Line&& line);
 
@@ -136,7 +138,7 @@ private:
     int texture_width_ = 0, texture_height_ = 0;
     bool fill_ = false, filled_ = false;            // wanted; as the renderer is set
     int logical_width_ = 0;                         // of the picture that the renderer is set for
-    bool presentation_set_ = false;
+    bool presentation_set_ = false, waits_ = false;
     bool entering_text_ = false, catching_ = false;
     std::array<bool, 2> triggers_{};    // held down: the left one, the right one
     runtime::PlayerOptions keys_;

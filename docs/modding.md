@@ -58,7 +58,7 @@ The mods in this repository are short examples:
 ## mod.txt
 
 One thing per line. Empty lines and lines beginning with `#` or `//` are skipped, and so is what follows ` //` in a line.
-Numbers are decimal, or hexadecimal with `0x`.
+Numbers are decimal, or hexadecimal with `0x`. Save the file as UTF-8, which matters for names with letters like ä or é.
 
 ```
 name = Red tank

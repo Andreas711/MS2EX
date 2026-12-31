@@ -109,6 +109,8 @@ def main():
     parser.add_argument("--tools", type=Path, default=ROOT / "build/Release")
     parser.add_argument("--jobs", type=int, default=10)
     args = parser.parse_args()
+    if args.frames < 1000:
+        parser.error("players 3 and 4 join after 660 and 700 frames: at least 1000 are needed to see them play")
     OUTPUT.mkdir(parents=True, exist_ok=True)
     suffix = ".exe" if os.name == "nt" else ""
     tool, probe, game = (args.tools / (name + suffix) for name in ("play_scripts", "display_probe", "MSlug2"))
@@ -116,7 +118,7 @@ def main():
     # The slow ones first.
     work = [lambda m=m: play(tool, m, min(args.frames, 1100), args.seed, ways[m]) for m in (3, 6, 2, 5) if m in args.missions]
     work += [lambda m=m, w=w: play(tool, m, args.frames, args.seed + m, w) for m in args.missions for w in ("tour=380", "mortal,tour=380")]
-    work += [lambda m=m: play(tool, m, args.frames // 2, args.seed, f"{ways[m]},mods={ROOT / 'mods'}:endless-ammo+double-jump") for m in (1, 4) if m in args.missions]
+    work += [lambda m=m: play(tool, m, max(args.frames // 2, 1100), args.seed, f"{ways[m]},mods={ROOT / 'mods'}:endless-ammo+double-jump") for m in (1, 4) if m in args.missions]
     if 4 in args.missions:
         work.insert(0, lambda: play(tool, 4, 4300, 11, ""))
     if len(args.missions) == 6:

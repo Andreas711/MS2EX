@@ -97,7 +97,14 @@ private:
     struct Color { std::uint32_t source = 0U, rgb = 0U; };
     std::uint32_t color(std::uint16_t index, std::uint16_t word, bool shadow);
     std::vector<Color> colors_ = std::vector<Color>(0x1000U);
-    void draw_sprite(std::size_t sprite, Move move, View view, int scale, int first, int last, std::span<std::uint32_t> out) const;
+    // A sprite of this or another picture and where it goes; the spans from `next` on have not been drawn completely.
+    struct Piece {
+        const MovingPicture* picture;
+        std::uint32_t next, end;
+        int x, y;
+    };
+    void draw_piece(Piece& piece, int width, int scale, int first, int last, std::span<std::uint32_t> out) const;
+    void draw_front(const Moves& moves, View view, bool continued, int scale, int first, int last, std::span<std::uint32_t> out) const;
     void add_spans(const LineSpans& found, std::size_t count, std::size_t first_place, const LspcState& state, std::span<const std::uint16_t> palette, int line);
 
     bool wide_ = false;

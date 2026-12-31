@@ -9,15 +9,21 @@
 #include <array>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace mslug2::runtime {
 
-// The whole file, or an empty vector.
+// The whole file, or an empty vector: also if it is a folder, or larger than anything that belongs to the game.
 std::vector<std::uint8_t> read_file(const std::filesystem::path& path);
-// A path for a message, in UTF-8.
+// Writes the file, and its folder if there is none. The new file takes the old one's place only when it is complete, so that
+// nothing is lost if the disk is full or the machine goes off. False if it failed.
+bool write_file(const std::filesystem::path& path, std::string_view content);
+// A path for a message, in UTF-8. Never fails: not every name of a file can be written down.
 std::string shown(const std::filesystem::path& path);
+// The other way round. Text that is not UTF-8 gives an empty path.
+std::filesystem::path to_path(std::string_view text);
 
 class FileStorage final : public hal::Storage, private hal::TileSource {
 public:

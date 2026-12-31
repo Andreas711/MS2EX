@@ -112,9 +112,14 @@ std::array<std::uint8_t, OperatorSettings::kWritten> OperatorSettings::write() c
 }
 
 OperatorSettings OperatorSettings::read(const std::array<std::uint8_t, kWritten>& written) {
+    // They come from another machine: only what set() could have made counts.
     OperatorSettings out;
-    for (std::size_t i = 0U; i < kBytes; ++i)
-        if ((written[i / 8U] >> (i % 8U) & 1U) != 0U) out.bytes_[i] = written[2U + i];
+    for (const auto& setting : kSettings) {
+        const auto i = std::size_t{setting.index};
+        const auto value = written[2U + i];
+        const bool possible = setting.choices.empty() ? value >= 1U && value <= 99U : value < setting.choices.size();
+        if (possible && (written[i / 8U] >> (i % 8U) & 1U) != 0U) out.bytes_[i] = value;
+    }
     return out;
 }
 

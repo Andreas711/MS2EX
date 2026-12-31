@@ -258,7 +258,8 @@ void GameSession::draw_period(hal::FrameBuffer& frame) {
             place_system_logo(state_.display);
             logo_due_ = false;
         }
-        if (draws_ || picture_ != nullptr) renderer_.select_sprites(lspc, line);
+        const bool visible = line >= video::kFirstVisibleLine && line < video::kVblankLine;
+        if (visible && (draws_ || picture_ != nullptr)) renderer_.select_sprites(lspc, line);
         if (test_pixel_ >= 0) {
             const auto from = test_pixel_ + step * video::kPixelsPerLine;
             run_hardware_test(state_.display, hardware_test_time(from, card_test_pixels_),
@@ -275,7 +276,7 @@ void GameSession::draw_period(hal::FrameBuffer& frame) {
             video::write_register(lspc, write.address, write.value, 2U);
         }
         if (timed_count_ == 0U) timed_head_ = 0U;
-        if (line < video::kFirstVisibleLine || line >= video::kVblankLine) continue;
+        if (!visible) continue;
         SystemFixTiles system_tiles(storage_.tiles());
         const bool system_fix = test_pixel_ >= 0 ? !hardware_test_shows_cartridge_fix(hardware_test_time(test_pixel_ + line_end, card_test_pixels_))
             : system_.reminder && system_.period >= kReminderSoundPeriod && system_.period < kReminderEnd;
@@ -284,7 +285,8 @@ void GameSession::draw_period(hal::FrameBuffer& frame) {
         if (!draws_) continue;
         renderer_.draw_line(lspc, tiles, line, indices_);
         const auto& palette = banks.active_bank == 0U ? banks.bank0 : banks.bank1;
-        for (const auto index : indices_) *out++ = video::palette_word_to_rgb(palette[index], lspc.shadow);
+        video::palette_to_rgb(palette, lspc.shadow, indices_, out);
+        out += video::kScreenWidth;
     }
     if (picture_ != nullptr) picture_->end_picture();
     if (timer_due_ >= 0) timer_due_ -= kPixelsPerPeriod;
@@ -513,7 +515,8 @@ void GameSession::play_period(const hal::PadState& raw, hal::FrameBuffer& frame)
             if (picture_ != nullptr) picture_->line(line, state_.display, storage_.tiles(), renderer_);
             if (!draws_) continue;
             renderer_.draw_line(lspc, storage_.tiles(), line, indices_);
-            for (const auto index : indices_) *pixel++ = video::palette_word_to_rgb(palette[index], lspc.shadow);
+            video::palette_to_rgb(palette, lspc.shadow, indices_, pixel);
+            pixel += video::kScreenWidth;
         }
         if (picture_ != nullptr) picture_->end_picture();
         if (draws_) draw_mission_menu(frame);

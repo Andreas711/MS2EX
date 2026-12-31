@@ -12,17 +12,48 @@
 namespace mslug2::runtime {
 
 std::vector<std::uint8_t> read_file(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file) return {};
-    std::vector<std::uint8_t> data(static_cast<std::size_t>(file.tellg()));
-    file.seekg(0);
+    constexpr std::uintmax_t kLargest = 0x20000000U;
+    std::error_code error;
+    const auto size = std::filesystem::is_regular_file(path, error) ? std::filesystem::file_size(path, error) : 0U;
+    if (error || size == 0U || size > kLargest) return {};
+    std::ifstream file(path, std::ios::binary);
+    std::vector<std::uint8_t> data(static_cast<std::size_t>(size));
     if (!file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()))) return {};
     return data;
 }
 
+bool write_file(const std::filesystem::path& path, std::string_view content) {
+    std::error_code error;
+    if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), error);
+    auto fresh = path;
+    fresh += ".new";
+    {
+        std::ofstream file(fresh, std::ios::binary | std::ios::trunc);
+        file.write(content.data(), static_cast<std::streamsize>(content.size()));
+        file.flush();
+        if (!file) return false;
+    }
+    std::filesystem::rename(fresh, path, error);
+    if (!error) return true;
+    std::filesystem::remove(fresh, error);
+    return false;
+}
+
 std::string shown(const std::filesystem::path& path) {
-    const auto text = path.u8string();
-    return {text.begin(), text.end()};
+    try {
+        const auto text = path.u8string();
+        return {text.begin(), text.end()};
+    } catch (const std::system_error&) {        // Windows allows half letters in a name
+        return "(a name that cannot be shown)";
+    }
+}
+
+std::filesystem::path to_path(std::string_view text) {
+    try {
+        return std::u8string(text.begin(), text.end());
+    } catch (const std::system_error&) {
+        return {};
+    }
 }
 
 bool FileStorage::load(const std::filesystem::path& place, std::string& error) {
@@ -147,24 +178,12 @@ bool FileBackup::read(std::span<std::uint8_t> block) {
 }
 
 void FileBackup::write(std::span<const std::uint8_t> block) {
-    // A new file takes the old one's place only when it is complete.
-    std::error_code error;
-    if (path_.has_parent_path()) std::filesystem::create_directories(path_.parent_path(), error);
-    auto fresh = path_;
-    fresh += ".new";
-    {
-        std::ofstream file(fresh, std::ios::binary | std::ios::trunc);
-        if (format_ == Format::checked) file.write(kBackupTag.data(), static_cast<std::streamsize>(kBackupTag.size()));
-        file.write(reinterpret_cast<const char*>(block.data()), static_cast<std::streamsize>(block.size()));
-        if (format_ == Format::checked)
-            for (int shift = 24; shift >= 0; shift -= 8) file.put(static_cast<char>(checksum(block) >> shift));
-        file.flush();
-        good_ = file.good();
-    }
-    if (good_) {
-        std::filesystem::rename(fresh, path_, error);
-        good_ = !error;
-    }
+    std::string content;
+    if (format_ == Format::checked) content = kBackupTag;
+    content.append(reinterpret_cast<const char*>(block.data()), block.size());
+    if (format_ == Format::checked)
+        for (int shift = 24; shift >= 0; shift -= 8) content += static_cast<char>(checksum(block) >> shift);
+    good_ = write_file(path_, content);
 }
 
 }  // namespace mslug2::runtime

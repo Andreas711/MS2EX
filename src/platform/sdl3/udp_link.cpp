@@ -213,10 +213,16 @@ bool UdpLink::join(const std::string& address) {
 }
 
 void UdpLink::knock(const std::string& address) {
-    std::string name;
-    std::uint16_t port = static_cast<std::uint16_t>(kPort + 1U);
-    Address friend_address;
-    if (socket_ == kNone || accepted_ || !split_address(address, name, port) || !find(name, port, false, friend_address)) return;
+    if (socket_ == kNone || accepted_) return;
+    if (address != knocked_) {      // finding a name can take seconds, in which the game stands still: only once
+        knocked_ = address;
+        friend_ = {};
+        std::string name;
+        std::uint16_t port = static_cast<std::uint16_t>(kPort + 1U);
+        if (!split_address(address, name, port) || !find(name, port, false, friend_)) friend_ = {};
+    }
+    if (friend_.size == 0) return;
+    auto friend_address = friend_;
     sockaddr_in6 own{};
     Length size = sizeof own;
     if (getsockname(static_cast<Socket>(socket_), reinterpret_cast<sockaddr*>(&own), &size) != 0) return;

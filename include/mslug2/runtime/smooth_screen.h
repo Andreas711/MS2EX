@@ -46,13 +46,15 @@ public:
     // One picture at a given moment of the period, without waiting. For automated runs.
     bool show_at(SmoothDisplay& display, double phase, std::string_view message);
     [[nodiscard]] double rate() const { return rate_; }
+    // False if the screen is not as fast any more as the one this was made for.
+    [[nodiscard]] bool suits_screen() const { return screen_ < 0.0 || video_.refresh_rate() == screen_; }
     [[nodiscard]] std::uint64_t pictures() const { return pictures_; }
 
 private:
     hal::VideoOutput& video_;
     hal::Clock& clock_;
     Parallel parallel_;
-    double rate_ = 0.0;
+    double rate_ = 0.0, screen_ = -1.0;     // the second: of the screen, if it matters
     bool screen_waits_ = false;
     SteadyTime time_{};
     std::uint64_t next_ns_ = 0U, last_end_ns_ = 0U, pictures_ = 0U;

@@ -8,12 +8,40 @@ The display mismatch of 2026-12-23 is resolved and its task list outdated. **The
 The old slope-melee and upper-body recordings remain available as regression
 coverage. Neither is assigned as an active bug.
 
+### 2026-12-31: faults looked for, and speed (after 0.3.0, not released)
+
+Read again, compiled with AddressSanitizer, given broken files and packets, and measured. The game's own code (`src/recomp`) is unchanged.
+
+**Faults that were there in 0.3.0:**
+- A mod whose `mod.txt` is not saved as UTF-8 and names a file with an umlaut ended the program without a word, as did `--save`, `--mods-dir` and others with letters that Windows' language does not have. The command
+  line is UTF-8 on Windows, too (`SDL_main.h`), `to_path` and `shown` never throw, and what still goes wrong is shown in a window. A broken mod no longer keeps the others from loading.
+- Operator settings with impossible bytes, from a damaged file or the other player of an online game, were read beyond the end of a table. `OperatorSettings::read` takes only what the menu could have set.
+- A sprite that another line of a mod had written over could be read beyond the ROM. Rules whose names contain each other twice could take gigabytes (`kMostOps`). A ZIP of a few bytes could claim 4 GB.
+- `options.txt` and other small files were written in place: switching off at that moment lost them. Now `write_file` writes a new file and renames it.
+- After the graphics driver was exchanged or crashed (`SDL_EVENT_RENDER_DEVICE_LOST`) the window stayed black. When the window went to a screen of another rate, the smooth display kept the old one.
+- Looking for the other player by name asked the name server again for each knock and held up the picture.
+- The smooth display had room for fewer pieces per actor than a picture can have.
+
+**Speed** on the development PC, 1,000 periods of random play, four runs each: an ordinary period 1.1 to 0.73 ms, the wide picture 3.7 to 2.6 ms, smooth and wide with four pictures of 896 lines about a third less. Drawing takes less, everything
+else the same (0.23 ms). `ReferenceRenderer` draws a tile's 16 pixels at once, `MovingPicture` paints in bands that fit the processor's cache. Starting from the ZIP: unpacking 350 to 270 ms.
+- Old against new: 1.98 million lines of random video memory, 10 thousand million scaled pixels, and whole games plain, smooth, wide and with four players give the same pictures.
+- Against MAME: `check_full_play.py --seed 977 --frames 5000`, 30,012 logic frames of Missions 1 to 6 exact; `check_display_renderer.py`, `check_power_on.py`, `check_system_return.py`, `check_sound_driver.py` pass.
+- Also: all unit tests, `check_mods.py`, `check_smooth_display.py` with and without `--wide`, `check_online_game.py`, `check_four_players.py`, `dev.py verify`. With AddressSanitizer: unit tests, random play
+  of all missions, smooth, wide, four players, and 280,000 broken archives, options, settings, mods and online games without a fault.
+- Android's library builds. On Linux the changed files compile with GCC and `archive_tests` passes; the whole program was not built there.
+- **Not tried:** a real driver crash and a real second screen (`window_tests` sends SDL's events), the packets' path to a real name server.
+
+**Known and left:** a period takes about 11 small pieces of heap memory (1.6 KB), nearly all for `lspc_writes` lists in the core; against the rule of the runtime plan, and about 0.1 % of the time. Leaving while
+the other player is still being called lets that one wait up to 20 seconds.
+
 ### 2026-12-31: the menu with all options
 
 - **Escape** opens `GameMenu`, now the menu of every platform. It has all options of the command line but those for tests, and every key and button (`PlayerOptions`, one table).
   What is chosen there goes to `save/options.txt`; `save/display.txt` of version 0.2 is taken over once. The command line counts more and is not kept. Escape no longer closes the program.
 - Player 2 can have keys on the keyboard. At first there are none.
 - A gamepad opens the menu with its left shoulder button (`pad-menu`) and controls all of it. `window_tests` presses the buttons of SDL's virtual gamepad.
+- SDL can announce one gamepad twice when it is connected while the program runs and its buttons have to be found out first. Up to 0.3.0 it then was players 1 and 2 at once. Now each is opened once (`test_connecting`).
+  Tried with SDL's virtual gamepad, not with a real one.
 - F3, F7 and F9 are also the first lines of the mod list. The window's title is only the name.
 - The operator's settings, scores and the card are taken at each new game (`use_choices` in `main.cpp`). Automated runs read and write nothing of it.
 - `options.txt` lies beside the ROM folder that was found, or in the current directory with `--roms`. **A test with real key presses needs `--roms` and a directory of its own**, or it changes the player's choices.

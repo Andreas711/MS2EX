@@ -152,19 +152,28 @@ public:
     }
 
     bool load(const std::string& id) {
-        const auto folder = directory_ / id;
+        folder_ = directory_ / id;
         ModInfo info{.id = id};
-        const auto lines = read_lines(folder / kFile);
+        const auto lines = read_lines(folder_ / kFile);
         if (!is_mod_id(id) || lines.empty()) {
             messages_.push_back("there is no mod " + id + " in " + shown(directory_));
             return false;
         }
         mod_ = &id;
-        folder_ = &folder;
         changes_from_ = changes_.size();
         const auto rules = out_.rules.size(), sounds = out_.sounds.size(), recordings = out_.recordings.size();
         const auto notes = notes_.size(), rules_text = out_.rules_text.size();
         out_.rules.begin_mod();
+        const auto leave_out = [&](const std::string& why) {
+            messages_.push_back(where() + why);
+            undo();
+            out_.rules.keep(rules);
+            out_.rules_text.resize(rules_text);
+            out_.sounds.resize(sounds);
+            out_.recordings.resize(recordings);
+            notes_.resize(notes);
+            return false;
+        };
         // Pictures come last: their colours are looked up in the palettes as the mod leaves them.
         for (const bool pictures : {false, true}) {
             for (const auto& line : lines) {
@@ -172,14 +181,9 @@ public:
                 try {
                     if (!take_info(info, line.text)) take(line.text, pictures);
                 } catch (const Mistake& mistake) {
-                    messages_.push_back(where() + mistake.text);
-                    undo();
-                    out_.rules.keep(rules);
-                    out_.rules_text.resize(rules_text);
-                    out_.sounds.resize(sounds);
-                    out_.recordings.resize(recordings);
-                    notes_.resize(notes);
-                    return false;
+                    return leave_out(mistake.text);
+                } catch (const std::exception& error) {     // whatever a mod does, the game has to start
+                    return leave_out(error.what());
                 }
             }
         }
@@ -396,10 +400,11 @@ private:
 
     std::vector<std::uint8_t> read(std::string_view quoted) const {
         const auto name = unquote(quoted);
-        const std::filesystem::path path(std::u8string(name.begin(), name.end()));
-        if (name.empty() || path.has_root_path() || std::ranges::find(path, std::filesystem::path("..")) != path.end())
+        const auto path = to_path(name);
+        if (path.empty() && !name.empty()) fail("the name of the file cannot be read: save mod.txt as UTF-8");
+        if (path.empty() || path.has_root_path() || std::ranges::find(path, std::filesystem::path("..")) != path.end())
             fail("a mod can only use files of its own folder");
-        auto data = read_file(*folder_ / path);
+        auto data = read_file(folder_ / path);
         if (data.empty()) fail("cannot read " + std::string(name));
         return data;
     }
@@ -486,6 +491,9 @@ private:
         std::vector<Block> blocks;
         int west = 0x7FFF, north = 0x7FFF, east = -0x8000, south = -0x8000;
         for (unsigned i = 0U; i < count; ++i) {
+            // Another line may have written over it.
+            const auto room = std::size_t{kSpriteRecordsEnd} - std::min<std::size_t>(at, kSpriteRecordsEnd);
+            if (room < 6U || room - 6U < std::size_t{data_.p2[at + 4U]} * data_.p2[at + 5U] * 2U) fail("the sprite at " + hex(address) + " is broken");
             const Block block{static_cast<std::int16_t>(word(at)), -static_cast<std::int16_t>(word(at + 2U)), data_.p2[at + 4U], data_.p2[at + 5U], at + 6U};
             blocks.push_back(block);
             west = std::min(west, block.x);
@@ -633,7 +641,7 @@ private:
     std::set<std::string> clashes_{};
     std::vector<std::string> messages_{}, notes_{};
     const std::string* mod_ = nullptr;
-    const std::filesystem::path* folder_ = nullptr;
+    std::filesystem::path folder_{};
     unsigned line_ = 0U;
 };
 
@@ -666,9 +674,10 @@ std::vector<std::string> split_mod_list(std::string_view list) {
 std::vector<ModInfo> find_mods(const std::filesystem::path& directory) {
     std::vector<ModInfo> found;
     std::error_code error;
-    for (const auto& entry : std::filesystem::directory_iterator(directory, error)) {
+    for (std::filesystem::directory_iterator at(directory, error), end; !error && at != end; at.increment(error)) {
+        const auto& entry = *at;
         std::error_code ignored;
-        ModInfo info{.id = entry.path().filename().string()};
+        ModInfo info{.id = shown(entry.path().filename())};
         if (!is_mod_id(info.id) || !std::filesystem::is_regular_file(entry.path() / kFile, ignored)) continue;
         for (const auto& line : read_lines(entry.path() / kFile)) (void)take_info(info, line.text);
         if (info.name.empty()) info.name = info.id;

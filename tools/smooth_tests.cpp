@@ -479,6 +479,7 @@ public:
     }
     std::uint64_t now_ns() override { return now_ += 1000U; }
     void sleep_until_ns(std::uint64_t deadline) override { now_ = std::max(now_, deadline); }
+    void set_rate(double rate) { rate_ = rate; }
     std::vector<std::uint64_t> shown;
     std::size_t late_every = 0U;        // each of these pictures misses the screen's next one
 
@@ -510,6 +511,20 @@ void test_rhythm(double screen, double wanted, double expected) {
         even = even && apart > 0.5 && apart < 1.6;
     }
     CHECK(even);
+}
+
+// The window goes to another screen, or this one gets another rate.
+void test_other_screen() {
+    Bench bench(144.0);
+    {
+        runtime::SmoothScreen output(bench, bench, 0.0);
+        CHECK(output.suits_screen());
+        bench.set_rate(60.0);
+        CHECK(!output.suits_screen());
+        runtime::SmoothScreen still(bench, bench, 0.0, {}, false);      // a wide picture alone does not care
+        bench.set_rate(144.0);
+        CHECK(output.suits_screen() && still.suits_screen());
+    }
 }
 
 // A screen that is hardly faster than the game, and a machine that misses some of its pictures: the game must not get slower.
@@ -637,6 +652,7 @@ int main() {
     test_rhythm(240.0, 120.0, 120.0);
     test_rhythm(0.0, 0.0, 240.0);
     test_late_pictures();
+    test_other_screen();
     if (failures == 0) std::cout << "smooth_tests: all passed\n";
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

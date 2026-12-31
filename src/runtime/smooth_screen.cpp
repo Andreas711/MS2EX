@@ -39,7 +39,7 @@ SmoothScreen::SmoothScreen(hal::VideoOutput& video, hal::Clock& clock, double ra
         rate_ = video::kFrameRateHz;
         return;
     }
-    const double screen = video.refresh_rate();
+    const double screen = screen_ = video.refresh_rate();
     // A slower rate than the screen's needs its own rhythm.
     screen_waits_ = screen > 0.0 && (rate <= 0.0 || rate > screen - 1.0) && video.wait_for_screen(true);
     rate_ = screen_waits_ ? screen : rate > 0.0 ? rate : screen > 0.0 ? screen : kUsualRate;
