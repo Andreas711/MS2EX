@@ -62,8 +62,9 @@ connection. Play with people you know.
 
 ## What both need
 
-- The same version of this program and the same mods, in the same order (**F4**). Otherwise the menu says so. Only the mods' own
-  drawings may differ: `sprite`, `tiles` and `fix` lines that change nothing but tile graphics.
+- Versions that can play together. All from 0.2.0 to 0.3.0 can, on Windows, Linux and Android. The menu says so when two cannot.
+- The same mods, in the same order (**F4**). Otherwise the menu says so. Only the mods' own drawings may differ: `sprite`, `tiles` and
+  `fix` lines that change nothing but tile graphics.
 - Mods, restart, mission menu and slowdown cannot be changed during the game.
 - High scores begin with the default ones and are not kept, and there is no memory card.
 - Smooth display, sound, volume and window are everybody's own business.
