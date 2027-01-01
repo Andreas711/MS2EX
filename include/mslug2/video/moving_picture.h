@@ -10,6 +10,7 @@
 // column next to them is part of a wipe: then the wipe goes on to the wide picture's edge. Where the scenery beside the picture
 // ends, at the beginning of a stage or behind a wall, there is nothing more to see: best_view() shows more of the other side.
 
+#include "mslug2/video/direct_picture.h"
 #include "mslug2/video/reference_renderer.h"
 #include "mslug2/video/scene.h"
 
@@ -27,7 +28,8 @@ class MovingPicture {
 public:
     static constexpr int kPlaces = kSpritesPerScreen + 1;
     static constexpr int kStrips = 256;     // beside the picture; their places follow those of the chip
-    static constexpr int kAllPlaces = kPlaces + kStrips;
+    static constexpr int kAllPlaces = static_cast<int>(DirectPicture::kParts);      // without the chip every part has one (add_direct_line)
+    static_assert(kAllPlaces >= kPlaces + kStrips);
     static constexpr int kMargin = 16;      // lines above and below the picture that are kept for sprites that move in
     using Moves = std::array<Move, static_cast<std::size_t>(kAllPlaces)>;
 
@@ -51,6 +53,10 @@ public:
     // add_strips for every line that add_line gets.
     void set_strips(const LspcState& state, std::span<const std::uint16_t> behind, std::span<const std::int16_t> left_edges);
     void add_strips(const ReferenceRenderer& renderer, const LspcState& state, std::span<const std::uint16_t> palette, hal::TileSource& tiles, int line);
+    // Instead of all that: the picture as the game describes it. Parts keep their numbers as places. read_direct comes before the
+    // first line.
+    void read_direct(const DirectPicture& picture);
+    void add_direct_line(const DirectPicture& picture, const LspcState& clock, std::span<const std::uint16_t> palette, hal::TileSource& tiles, int line);
     // After the last line. `before`: the picture before this one; where its scenery ended, this one's does, too, if it can.
     void sort(const MovingPicture* before = nullptr);
 
@@ -120,7 +126,9 @@ private:
     static TextColumns text_columns(View view, int scale);
     void draw_piece(Piece& piece, int width, int scale, int first, int last, std::span<std::uint32_t> out) const;
     void draw_front(const Moves& moves, View view, bool continued, int scale, int first, int last, std::span<std::uint32_t> out) const;
-    void add_spans(const LineSpans& found, std::size_t count, std::size_t first_place, const LspcState& state, std::span<const std::uint16_t> palette, int line);
+    void add_spans(std::span<const SpriteSpan> found, std::size_t first_place, std::span<const std::uint16_t> palette, bool shadow, int line);
+    // The text of a line, the backdrop, and what covers both ends of it. cell(column): the letter there.
+    template <typename Cell> void add_front(const LineIndices& letters, std::span<const std::uint16_t> palette, bool shadow, int line, Cell&& cell);
 
     bool wide_ = false;
     Actors actors_{};
@@ -130,7 +138,10 @@ private:
     std::array<Place, static_cast<std::size_t>(kAllPlaces)> places_{};
     std::array<ReferenceRenderer::Column, static_cast<std::size_t>(kPlaces)> columns_{};
     std::size_t column_count_ = 0U;
-    std::array<bool, static_cast<std::size_t>(kPlaces)> only_wide_{}, of_plane_{};      // the places in `columns_`; all of the planes
+    std::array<bool, static_cast<std::size_t>(kAllPlaces)> only_wide_{}, of_plane_{};   // not in the original's picture; of a scroll plane
+    std::array<bool, static_cast<std::size_t>(kPlaces)> put_away_{};
+    std::array<std::uint16_t, static_cast<std::size_t>(kAllPlaces)> sequence_{};    // the places from back to front
+    std::size_t sequence_count_ = 0U;
     static constexpr int kSeen = kWideLeft + kScreenWidth + kWideRight;
     using SceneryLine = std::array<std::uint64_t, static_cast<std::size_t>(kSeen + 63) / 64U>;       // bit 0: kWideLeft pixels left of the original's picture
     std::array<SceneryLine, static_cast<std::size_t>(kScreenHeight)> scenery_{}, anything_{};    // where a plane is; where that or a sprite is
@@ -138,7 +149,6 @@ private:
     [[nodiscard]] int end_at(std::size_t right, const Moves& moves, int scale) const;
     static void see(SceneryLine& seen, int x, unsigned opaque);
     void find_ends(const MovingPicture* before);
-    std::array<std::uint16_t, static_cast<std::size_t>(kStrips)> behind_{};
     std::size_t strips_ = 0U;
     std::array<std::uint32_t, static_cast<std::size_t>(kScreenHeight)> backdrop_{};
     std::array<std::array<std::uint32_t, static_cast<std::size_t>(kScreenWidth)>, static_cast<std::size_t>(kScreenHeight)> fix_{};     // 0: transparent

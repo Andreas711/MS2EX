@@ -2,7 +2,7 @@
 //
 //   card_probe <rom directory> <mission 1..6> <periods> <seed> <display> [driver] [folder]
 //
-// <display>: plain, wide, smooth or both. A machine player plays; every picture is drawn by MovingPicture::draw and, from its list
+// <display>: plain, wide, smooth or both; with "direct-" before it drawn without the original's video chip. A machine player plays; every picture is drawn by MovingPicture::draw and, from its list
 // of parts, by the graphics card, at changing sizes and, if it glides, between two pictures. Prints how many are not the same
 // pixel for pixel, whether the game and its sound stay the same as without any of it, and the time it takes. With a folder the
 // brightest picture is written there as BMP files: as it is, with light and as a picture tube.
@@ -43,7 +43,9 @@ int run(int argc, char** argv) {
         return 2;
     }
     const int mission = std::atoi(argv[2]), periods = std::atoi(argv[3]);
-    const std::string_view kind = argv[5];
+    std::string_view kind = argv[5];
+    const bool direct = kind.starts_with("direct-");
+    if (direct) kind.remove_prefix(7U);
     const std::string driver = argc > 6 ? argv[6] : "", folder = argc > 7 ? argv[7] : "";
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, driver == "vulkan" ? "windows,x11,wayland" : "dummy");       // SDL's dummy has no Vulkan
     runtime::FileStorage storage;
@@ -60,6 +62,7 @@ int run(int argc, char** argv) {
     const auto begin = [&] {
         auto session = std::make_unique<runtime::GameSession>(storage);
         session->set_pacing(runtime::Pacing::original);
+        session->set_direct_picture(direct);
         return session->power_on(runtime::PowerOn::mission_menu) ? std::move(session) : nullptr;
     };
     const auto plain = begin(), session = begin();

@@ -1,12 +1,12 @@
 // Counts what a game in play asks of the heap. The frame path must not ask for anything (docs/runtime-plan.md).
 //
-//   heap_probe <rom directory> [mission 1..6 | 0: all] [periods] [seed] [game | smooth | wide]
+//   heap_probe <rom directory> [mission 1..6 | 0: all] [periods] [seed] [game | smooth | wide | direct | direct-wide]
 //
 // Plays each mission at random, goes back to its beginning and plays the same again. By then every list has had its size once: the
 // second time nothing may be asked for. The first time's numbers are printed as well, and what the store of the lists
 // (recomp/frame_list.h) keeps. Opens no window and no sound device. Exit code 1 if the second time asks for anything.
 // "smooth" and "wide" play with that display (runtime/smooth_display.h) and count its two pictures of each period as well: prepared,
-// drawn, and as the scene that the graphics card gets.
+// drawn, and as the scene that the graphics card gets. "direct" and "direct-wide" draw without the original's video chip.
 #include "engine_player.h"
 #include "mslug2/recomp/frame_list.h"
 #include "mslug2/runtime/file_storage.h"
@@ -61,12 +61,13 @@ bool play(runtime::FileStorage& storage, int mission, int periods, unsigned seed
     const auto beginning = std::make_unique<runtime::SessionSnapshot>();
     session->set_pacing(runtime::Pacing::original);
     if (!session->power_on(runtime::PowerOn::mission_menu)) return false;
+    session->set_direct_picture(kind.starts_with("direct"));
     constexpr int kScale = 2;
     std::unique_ptr<runtime::SmoothDisplay> display;
     std::vector<std::uint32_t> pixels;
     const auto scene = std::make_unique<video::Scene>();
-    if (kind != "game") {
-        display = std::make_unique<runtime::SmoothDisplay>(*session, storage, nullptr, runtime::SmoothDisplay::Options{true, kind == "wide"});
+    if (kind != "game" && kind != "direct") {
+        display = std::make_unique<runtime::SmoothDisplay>(*session, storage, nullptr, runtime::SmoothDisplay::Options{true, kind.ends_with("wide")});
         pixels.resize(static_cast<std::size_t>(runtime::SmoothDisplay::kWidest * kScale) * static_cast<std::size_t>(video::kScreenHeight * kScale));
         display->run_period({}, *frame);        // from here on the session keeps its log of the sprites, which belongs to the snapshot
     }
@@ -114,8 +115,9 @@ bool play(runtime::FileStorage& storage, int mission, int periods, unsigned seed
 
 int run(int argc, char** argv) {
     const std::string_view kind = argc > 5 ? argv[5] : "game";
-    if (argc < 2 || argc > 6 || (kind != "game" && kind != "smooth" && kind != "wide")) {
-        std::cerr << "usage: heap_probe <rom directory> [mission 1..6 | 0: all] [periods] [seed] [game | smooth | wide]\n";
+    constexpr std::array<std::string_view, 5> kKinds{"game", "smooth", "wide", "direct", "direct-wide"};
+    if (argc < 2 || argc > 6 || std::ranges::find(kKinds, kind) == kKinds.end()) {
+        std::cerr << "usage: heap_probe <rom directory> [mission 1..6 | 0: all] [periods] [seed] [game | smooth | wide | direct | direct-wide]\n";
         return 2;
     }
     const int mission = argc > 2 ? std::atoi(argv[2]) : 0, periods = argc > 3 ? std::atoi(argv[3]) : 3'000;

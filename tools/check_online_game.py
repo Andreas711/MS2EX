@@ -38,12 +38,12 @@ def play(tool, mission, frames, seed):
     return good, f"mission {mission}, {network[0]} ms: {'ok' if good else 'FAIL'}\n    " + "\n    ".join(lines + result.stderr.splitlines()[-3:])
 
 
-def two_programs(game, port, periods, seed, more=()):
+def two_programs(game, port, periods, seed, more=(), guest=()):
     """The host plays longer than the other one, which says goodbye."""
     environment = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
     common = [str(game), "--roms", str(ROOT / "ROM/extracted"), "--no-save", "--no-mods", *more]
     sides = [["--host", f"127.0.0.1:{port}", "--periods", str(periods + 60), "--random-pads", str(seed), "--lives", "9"],
-             ["--join", f"127.0.0.1:{port}", "--periods", str(periods), "--random-pads", str(seed + 1), "--smooth", "--rate", "120"]]
+             ["--join", f"127.0.0.1:{port}", "--periods", str(periods), "--random-pads", str(seed + 1), "--smooth", "--rate", "120", *guest]]
     running = [subprocess.Popen(common + side, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=environment, cwd=OUTPUT) for side in sides]
     texts = []
     limit = periods / 59 + 240      # seconds; the two wait for each other, which takes several times as long on a busy computer
@@ -58,7 +58,7 @@ def two_programs(game, port, periods, seed, more=()):
     sums = [dict(re.findall(r"(\d+)=([0-9a-f]+)", match[2])) for match in found] if good else [{}, {}]
     common_periods = sorted(set(sums[0]) & set(sums[1]), key=int)
     good = good and len(common_periods) >= 3 and all(sums[0][period] == sums[1][period] for period in common_periods)
-    name = f"two programs on port {port}{' ' + ' '.join(more) if more else ''}"
+    name = f"two programs on port {port}{' ' + ' '.join(more) if more else ''}{', the guest with ' + ' '.join(guest) if guest else ''}"
     return good, f"{name}: {'ok' if good else 'FAIL'}, the same before periods {', '.join(common_periods) if good else '-'}\n    " + \
         "\n    ".join(line for text in texts for line in text.splitlines())
 
@@ -78,7 +78,7 @@ def main():
     good = True
     with ThreadPoolExecutor(args.jobs) as pool:
         work = [pool.submit(two_programs, game, args.port, 2400, args.seed),
-                pool.submit(two_programs, game, args.port + 2, 5000, args.seed + 10, ("--unpaced", "--mods", "double-jump,endless-ammo"))]
+                pool.submit(two_programs, game, args.port + 2, 5000, args.seed + 10, ("--unpaced", "--mods", "double-jump,endless-ammo"), ("--direct-picture",))]
         work += [pool.submit(play, args.tool, mission, args.frames, args.seed) for mission in args.missions]
         for ok, text in (job.result() for job in work):
             print(text, flush=True)

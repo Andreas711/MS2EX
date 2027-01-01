@@ -406,6 +406,7 @@ void SecondPair::repeat_for(CartridgeRam& ram, Owner other, std::span<const std:
     auto variables = state_.variables;      // the second pair's do not change while the first one is in place, and the other way round
     copy_ = before_;
     copy_.sprites = nullptr;
+    copy_.picture = nullptr;
     if (second) change_places(copy_, variables);
     auto quiet = host;
     quiet.observer = nullptr;

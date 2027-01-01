@@ -15,6 +15,7 @@
 #include "mslug2/hal/storage.h"
 #include "mslug2/hal/video.h"
 #include "mslug2/recomp/frame_runner.h"
+#include "mslug2/recomp/game_picture.h"
 #include "mslug2/runtime/bios_system_io.h"
 #include "mslug2/runtime/memory_card.h"
 #include "mslug2/runtime/mod_rules.h"
@@ -23,10 +24,12 @@
 #include "mslug2/runtime/second_pair.h"
 #include "mslug2/runtime/sound_system.h"
 #include "mslug2/runtime/start_state.h"
+#include "mslug2/video/direct_picture.h"
 #include "mslug2/video/reference_renderer.h"
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -97,6 +100,10 @@ struct SessionState {
     // Register writes of raster interrupts that the beam has not reached yet.
     std::array<TimedWrite, 128> timed_writes_{};
     std::size_t timed_head_ = 0U, timed_count_ = 0U;
+    // What the picture is drawn from: the contents of the video chip, or the game's own description of it (GameSession::
+    // set_direct_picture). Changing over takes until a whole new picture has come: both are kept up to date for so long.
+    enum class PictureFrom : std::uint8_t { chip, chip_for_now, game, game_for_now } picture_from_ = PictureFrom::chip;
+    bool system_screen_ = false;    // the picture is the system ROM's, which only the chip has
 };
 
 // A session at the end of a period, with everything that decides how it goes on.
@@ -106,6 +113,7 @@ struct SessionSnapshot {
     ModRules::State rules{};
     SecondPair::State second_pair{};
     std::vector<recomp::SpriteLog> sprites{};       // one if the session keeps such a log
+    std::vector<recomp::GamePicture> picture{};     // one if the session draws from it, or is about to
 };
 
 // Sees every visible line of a picture just before it is drawn.
@@ -115,12 +123,20 @@ public:
     virtual void begin_picture() = 0;
     // `renderer` has chosen the line's sprites.
     virtual void line(int line, const DisplayState& display, hal::TileSource& tiles, video::ReferenceRenderer& renderer) = 0;
+    // Instead of that in a session that draws without the video chip.
+    virtual void line(int line, const DisplayState& display, hal::TileSource& tiles, const recomp::GamePicture& picture) = 0;
     virtual void end_picture() = 0;
 };
 
 class GameSession : private SessionState {
 public:
     explicit GameSession(hal::Storage& storage) : storage_(storage), sound_(storage) {}
+
+    // Draws the picture from the game's own description of it (recomp/game_picture.h), without the video chip: then nothing is
+    // left out where the chip has no room, and its memory is not kept up to date. The system ROM's own screens are still drawn by
+    // the chip. Can be changed at any time; until the game has given a whole new picture, the other way goes on.
+    void set_direct_picture(bool direct);
+    [[nodiscard]] bool draws_direct() const { return (picture_from_ == PictureFrom::game || picture_from_ == PictureFrom::game_for_now) && !system_screen_; }
 
     // Can be changed at any time during play; the next period begins with it.
     void set_pacing(Pacing pacing) { wanted_pacing_ = pacing; }
@@ -200,6 +216,11 @@ private:
     void apply(const std::vector<recomp::NativeFrameVideoWrite>& writes);
     void run_timer_interrupt(int due_pixel);
     void draw_period(hal::FrameBuffer& frame);
+    void draw_line(int line, hal::TileSource& tiles, std::uint32_t*& out);
+    [[nodiscard]] bool keeps_chip() const { return picture_from_ != PictureFrom::game; }
+    void change_over();
+    void show_system_screen();
+    recomp::GamePicture& begin_description();
 
     recomp::NativeActorObserver* observer_ = nullptr;
     hal::BackupMemory* backup_ = nullptr;
@@ -216,6 +237,8 @@ private:
     hal::Storage& storage_;
     SoundSystem sound_;
     video::ReferenceRenderer renderer_;
+    std::unique_ptr<recomp::GamePicture> description_{};    // if anything is drawn from it; state_.ram.picture is it or nothing
+    std::unique_ptr<video::DirectPicture> direct_{};
     video::LineIndices indices_{};
     std::vector<recomp::NativeFrameVideoWrite> writes_{};   // reused; stops growing after the first periods
 };

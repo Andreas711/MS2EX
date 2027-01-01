@@ -8,6 +8,27 @@ The display mismatch of 2026-12-23 is resolved and its task list outdated. **The
 The old slope-melee and upper-body recordings remain available as regression
 coverage. Neither is assigned as an active bug.
 
+### 2027-01-02: release 0.5.0
+
+Holds the section below. All three downloads were tried as a player would: unpacked into a fresh folder, without and with `mslug2.zip`, and on a virtual phone as an update of the signed 0.4.0.
+
+- **Android:** `check_android.py` passes. It plays Missions 2 and 5 with the direct picture as well now.
+- **Linux:** the unit tests, `check_direct_picture.py --frames 1500`, `check_display_renderer.py`, `check_sound_driver.py`, `check_native_boot.py`, `check_mods.py`, `check_four_players.py --frames 1500`, `check_smooth_display.py --wide --frames 1500`, `check_online_game.py --frames 1500`, and `card_probe` with Vulkan's software driver: 600 pictures without a wrong pixel. `heap_probe` was not run there again, see below.
+- **Online:** 0.5.0 and 0.4.0 played together on one computer, each as the host once, and had the same memory.
+- **Found by the other compilers:** `mslug2_video` needs the core, and `CMakeLists.txt` did not say so; only the linker on Linux minds. And `direct_tests` took it for granted that the original clears the rest of every strip. Its count of strips begins with what the sorting left behind, so the one that it leaves out can come in any picture. The test clears that one itself now: 9,000 pictures of random figures, no difference.
+
+### 2027-01-01: the picture without the video chip (0.5.0)
+
+`--direct-picture`, and **Direct picture** in the menu, off by default: the picture comes from the game's own description of it instead of the model of the video chip. What it does, how it works and its limits: [new-engine.md](new-engine.md).
+
+- The core tells `GamePicture` what is to be seen in the sprite list (`0x07A87E`, `0x07EC2C`, the VBlank flush), in the map and tile upload (`0x096C62`, `0x096CCC`, `0x096B50`), in the hot air (`0x053A9E`) and at the end of a scene (`0x0027F4`). Without `CartridgeRam::picture` it does exactly what it did.
+- `ReferenceRenderer`, `MovingPicture` and `DirectPicture` share how a row of a tile becomes pixels (`src/video/tile_row.h`).
+- **Two faults of the smooth and the wide display corrected on the way,** neither in the original's picture: strips of one figure beside the picture stood in the wrong order in every other picture, and after a change of scene columns that the game had put away, at x = 480, came back for a moment when hot air followed: the wide picture showed them at the left, the smooth one let them slide in (`MovingPicture::put_away_`).
+- **Checked on Windows:** `check_direct_picture.py`, `check_engine.py` (also with the direct picture), all unit tests, `dev.py verify`, `check_display_renderer.py`, `check_full_play.py --frames 1500 --seed 31`, `check_power_on.py`, `check_native_boot.py`, `check_sound_driver.py`, `check_smooth_display.py --wide`, `check_mods.py`,
+  `check_four_players.py`, `check_online_game.py` with one side drawing directly, `heap_probe` with `direct` and `direct-wide`: no request.
+- **Not tried:** play by a person, and a real phone.
+- **Next, if wanted:** mods with artwork that is sharper, has more colours or is transparent. `DirectPicture` is the place: it knows whole figures, not only strips.
+
 ### 2027-01-01: release 0.4.0
 
 Holds everything below up to 0.3.0. All three downloads were tried as a player would: unpacked into a fresh folder, without and with `mslug2.zip`, and on a virtual phone as an update of the signed 0.3.0. `check_android.py` passes there. On Linux

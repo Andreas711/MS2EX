@@ -170,14 +170,16 @@ do what they promise. None of the checks needs MAME, a window or a sound device.
 | `build/Release/window_tests.exe` | the SDL3 window in several shapes, read back (SDL's dummy driver, for the new renderer hidden windows: nothing on the screen); not in a headless build | 15 s |
 | `python tools/check_smooth_display.py` | all missions with and without the smooth display: RAM, sound and unmoved picture equal in every period; gaps | 1 min |
 | `python tools/check_smooth_display.py --wide` | the same with the wide picture: its middle is the original's; where the scenery ends, where the view jumps | 2 min |
+| `build/Release/direct_tests.exe` | the picture without the video chip: figures of all sizes, planes, letters, hot air, a full list, against the chip's model | 1 s |
+| `python tools/check_direct_picture.py` | the [direct picture](new-engine.md) in all missions against the chip's model, pixel for pixel: also smooth, wide, with four players, changing during play; RAM and sound unchanged | 2 min |
 | `python tools/check_engine.py` | the [new renderer and the new sound](new-engine.md) in all missions: the graphics card's pictures pixel for pixel, the voices added up; RAM, picture and sound of the game unchanged. Without a graphics card it skips the pictures | 90 s |
-| `build/Release/heap_probe.exe ROM/extracted [MISSION] [PERIODS] [SEED] [game \| smooth \| wide]` | whether the frame path asks for memory: random play of one mission (0: all), then the same again, which has to do without the heap. `smooth` and `wide` draw two pictures per period with that display as well | 3 s for all, with 3,000 periods |
+| `build/Release/heap_probe.exe ROM/extracted [MISSION] [PERIODS] [SEED] [game \| smooth \| wide \| direct \| direct-wide]` | whether the frame path asks for memory: random play of one mission (0: all), then the same again, which has to do without the heap. `smooth` and `wide` draw two pictures per period with that display as well | 3 s for all, with 3,000 periods |
 | `python tools/build_shaders.py --check` | whether `card_shaders.inc` belongs to `card.shader` | 1 s |
 | `build/Release/online_tests.exe` | a made-up game over bad networks: loss, damage, forgery, leaving, refusing | 1 s |
 | `python tools/check_online_game.py` | all missions by two machines over simulated networks against one machine; two real programs on 127.0.0.1 | 1 min |
 
 `python tools/mod_tool.py` helps to write mods ([modding.md](modding.md)). `display_probe playsmooth` writes smooth pictures of any
-moment of an input script, `playwide` wide ones, `play_scripts wide` samples of a whole mission, `modmenu` and `onlinemenu` draw the menus. `MSlug2 --record FILE` writes every change of the controls at once,
+moment of an input script, `playwide` wide ones, `play_scripts wide` samples of a whole mission, `play_scripts direct ... "" FOLDER` the picture where the original's chip left out most, beside its own, `modmenu` and `onlinemenu` draw the menus. `MSlug2 --record FILE` writes every change of the controls at once,
 which is what is left when the program hangs; `display_probe play ROM/extracted machine N @FILE out.bin` replays it (`boot` if it began with the
 mission menu). The probe plays without slowdown unless the entry `0:slowdown=1` says otherwise. `0:four-players=1` switches the mod on.
 

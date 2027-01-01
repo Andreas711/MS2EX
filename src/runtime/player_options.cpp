@@ -36,6 +36,7 @@ constexpr std::array kEntries{
     Entry{"new-renderer", "NEW RENDERER", "Experimental: your graphics card draws the picture.", "off", Page::picture, Kind::choice, kOffOn, 0, 0, 1, Counts::now, false},
     Entry{"light", "LIGHT", "Fire and shots shine. With the new renderer.", "off", Page::picture, Kind::choice, kOffOn, 0, 0, 1, Counts::now, false},
     Entry{"tube", "PICTURE TUBE", "As an arcade screen shows it. With the new renderer.", "off", Page::picture, Kind::choice, kOffOn, 0, 0, 1, Counts::now, false},
+    Entry{"direct-picture", "DIRECT PICTURE", "Experimental: without the video chip and its limits.", "off", Page::picture, Kind::choice, kOffOn},
     Entry{"full-screen", "FULL SCREEN", "", "off", Page::picture, Kind::choice, kOffOn, 0, 0, 1, Counts::now, false},
     Entry{"scale", "WINDOW SIZE", "Times the original's 320 x 224 pixels.", "3", Page::picture, Kind::number, kScales, 1, 16, 1, Counts::now, false},
     Entry{"touch", "TOUCH CONTROLS", "On the screen, for fingers.", "off", Page::picture, Kind::choice, kOffOn, 0, 0, 1, Counts::next_program, false},

@@ -2,6 +2,7 @@
 // compared with MAME state by state.
 // Routines that belong to more than one mission.
 #include "campaign_actor.h"
+#include "mslug2/recomp/game_picture.h"
 
 #include <bit>
 
@@ -28353,6 +28354,7 @@ void CampaignActor::f_096B3E(u32 a0) {
 void CampaignActor::f_096B50(u32 a0) {
     const auto v = r16(a0 + 0x2AU);
     if (s16(v) < 0) return;
+    if (r.picture != nullptr) r.picture->clear_tiles(GamePicture::plane_at(a0), v);
     u32 d7 = ((v + 1U) << 6) << 16;
     auto d6 = u16(0x3FFU);
     while (ok) {

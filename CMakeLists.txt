@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(MSlug2Win
-    VERSION 0.4.0
+    VERSION 0.5.0
     DESCRIPTION "Metal Slug 2 (NGM-2410) Native C++20 Reconstruction"
     LANGUAGES CXX
 )
@@ -35,6 +35,7 @@ add_library(mslug2_recomp_core STATIC
     src/recomp/cartridge.cpp
     src/recomp/frame_list.cpp
     src/recomp/frame_runner.cpp
+    src/recomp/game_picture.cpp
     src/recomp/motion.cpp
     src/recomp/terrain.cpp
     src/recomp/rom_identity.cpp
@@ -61,11 +62,13 @@ endif()
 # Portable display and runtime layers: the LSPC video chip model, the reference renderer, the BIOS input model and the
 # session that runs native frames against the HAL interfaces (include/mslug2/hal/). No OS or SDL headers.
 add_library(mslug2_video STATIC
+    src/video/direct_picture.cpp
     src/video/lspc.cpp
     src/video/moving_picture.cpp
     src/video/reference_renderer.cpp
 )
 target_include_directories(mslug2_video PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(mslug2_video PUBLIC mslug2_recomp_core)
 # The YM2610 sound chip as native integer synthesis: register writes in, samples out.
 add_library(mslug2_audio STATIC
     src/audio/ym2610.cpp
@@ -212,6 +215,9 @@ add_test(NAME mod_runtime COMMAND mod_tests)
 add_executable(smooth_tests tools/smooth_tests.cpp)
 target_link_libraries(smooth_tests PRIVATE mslug2_runtime)
 add_test(NAME smooth_display COMMAND smooth_tests)
+add_executable(direct_tests tools/direct_tests.cpp)
+target_link_libraries(direct_tests PRIVATE mslug2_runtime)
+add_test(NAME direct_picture COMMAND direct_tests)
 if(MSLUG2_BUILD_SDL3 AND NOT ANDROID)
     add_executable(window_tests tools/window_tests.cpp src/platform/sdl3/sdl_platform.cpp src/platform/sdl3/card.cpp)
     target_link_libraries(window_tests PRIVATE mslug2_runtime SDL3::SDL3)
@@ -276,7 +282,7 @@ if(MSVC)
     target_link_options(branch_search PRIVATE /STACK:8388608)
     target_link_libraries(branch_search PRIVATE libsancov)
 endif()
-add_custom_target(dev_all DEPENDS display_probe sound_probe mixer_probe heap_probe play_scripts branch_run recomp_probe stage_tests recomp_tests display_tests sound_tests mod_tests smooth_tests touch_tests options_tests archive_tests online_tests)
+add_custom_target(dev_all DEPENDS display_probe sound_probe mixer_probe heap_probe play_scripts branch_run recomp_probe stage_tests recomp_tests display_tests sound_tests mod_tests smooth_tests direct_tests touch_tests options_tests archive_tests online_tests)
 if(MSLUG2_BUILD_SDL3 AND NOT ANDROID)
     add_dependencies(dev_all MSlug2 window_tests card_probe)
 endif()

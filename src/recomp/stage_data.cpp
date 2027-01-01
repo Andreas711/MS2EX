@@ -4,6 +4,7 @@
 #include "terrain.h"
 #include "rom_words.h"
 #include "mslug2/recomp/stage_data.h"
+#include "mslug2/recomp/game_picture.h"
 #include "mslug2/recomp/motion.h"
 #include <memory>
 #include <new>
@@ -4970,6 +4971,7 @@ MenuCursorStepResult set_menu_cursor_index_in_work_ram(
 }
 
 void reset_lspc_sprite_buffers_in_work_ram(CartridgeRam& ram) noexcept {
+    if (ram.picture != nullptr) ram.picture->begin_list(false);
     ram.bytes[static_cast<std::size_t>(0x00107C2CU - kWorkRamBaseAddress)] = 0U;
     ram_write_u16(ram, 0x00107828U, 0U);
     ram_write_u16(ram, 0x00107C2AU, 0U);
@@ -6828,6 +6830,10 @@ LspcMetaSpriteSubmitResult submit_lspc_metasprite_in_work_ram(
         use_buf1 ? kLspcRenderBuffer1BaseAddress : kLspcRenderBuffer0BaseAddress;
     out.render_buffer_address = buf_base;
     std::uint32_t cycles = 14U + 52U + 24U + ((palette_and_flags_d1 & 0x0004U) != 0U ? 90U : 80U) + (use_buf1 ? 48U : 38U);
+    if (ram.picture != nullptr)     // whether the list has room for it or not
+        ram.picture->add(use_buf1, {metasprite_address_a0, 0U, origin_x, origin_y, sort_key_d5, static_cast<std::uint8_t>(d1_pal_hi >> 8U),
+                                    static_cast<std::uint8_t>(d2), static_cast<std::uint8_t>(d3), (flip & 1U) != 0U, (flip & 2U) != 0U,
+                                    (palette_and_flags_d1 & 0x0004U) != 0U, 0U});
 
     const std::uint16_t start_cursor =
         ram_read_u16(ram, buf_base + kLspcRenderBufferCursorOffset);
@@ -7077,6 +7083,7 @@ LspcMetaSpriteSubmitResult submit_lspc_metasprite_in_work_ram(
         out.committed = true;
     }
     if (ram.sprites != nullptr && (cursor != start_cursor || kept_beside)) ++ram.sprites->left[use_buf1 ? 1U : 0U].sprites;
+    if (ram.picture != nullptr) ram.picture->has_room_for(use_buf1, out.columns_emitted);
 
     ram_write_u16(ram, kLspcP2BankWordWorkRamAddress, 0x0001U);
     out.valid = true;
@@ -7103,12 +7110,17 @@ bool stream_lspc_scb1_column_impl(
     std::uint32_t mapped_p2_addr,
     bool y_flip,
     std::uint8_t& d5_low_byte,
-    Emit&& emit_vram_write) {
+    Emit&& emit_vram_write,
+    bool chip_is_used = true) {
     const std::size_t p2_off = static_cast<std::size_t>(mapped_p2_addr & 0x000FFFFFU);
     const std::uint16_t d4 = static_cast<std::uint16_t>(static_cast<std::uint16_t>(scb4_and_bytes - 2U) & 0x003EU);
     const std::size_t tile_count = (static_cast<std::size_t>(d4) >> 1U) + 1U;
     if (p2_off + tile_count * 2U > p2_rom.size()) {
         return false;
+    }
+    if (!chip_is_used) {
+        d5_low_byte = static_cast<std::uint8_t>(d5_low_byte + 1U);
+        return true;
     }
     std::uint16_t scb1_addr = static_cast<std::uint16_t>((sprite_idx << 6U) + 0x0040U);
     for (std::size_t t = 0U; t < tile_count; ++t) {
@@ -7267,6 +7279,7 @@ bool swap_lspc_sprite_lists_in_work_ram(CartridgeRam& ram) noexcept {
     ram_write_u16(ram, other + kLspcRenderBufferSortCountOffset, 0U);
     ram_write_u16(ram, kLspcP2BankWordWorkRamAddress, 1U);
     if (ram.sprites != nullptr) ram.sprites->begin_list(other == kLspcRenderBuffer1BaseAddress);
+    if (ram.picture != nullptr) ram.picture->begin_list(other == kLspcRenderBuffer1BaseAddress);
     return true;
 }
 
@@ -7286,6 +7299,7 @@ LspcStageSpritesResult sort_and_stage_lspc_sprites_impl(
     std::uint8_t d5_low_byte,
     Emit&& emit_vram_write) {
     LspcStageSpritesResult out{};
+    const bool chip_is_used = ram.picture == nullptr || !ram.picture->alone;
     const bool active_buf1 =
         (ram.bytes[kLspcActiveRenderBufferFlagAddress - kWorkRamBaseAddress] & 0x80U) != 0U;
     const std::uint32_t buf_base =
@@ -7351,7 +7365,7 @@ LspcStageSpritesResult sort_and_stage_lspc_sprites_impl(
                 }
                 if (!stream_lspc_scb1_column_impl(
                         p2_rom, static_cast<std::uint16_t>(cur), attr_word, scb4_and_bytes,
-                        p2_col_ptr, y_flip, d5_low_byte, emit_vram_write)) {
+                        p2_col_ptr, y_flip, d5_low_byte, emit_vram_write, chip_is_used)) {
                     return out;
                 }
                 ++cur;
@@ -7409,7 +7423,7 @@ LspcStageSpritesResult sort_and_stage_lspc_sprites_impl(
                 --cur;
                 if (!stream_lspc_scb1_column_impl(
                         p2_rom, static_cast<std::uint16_t>(cur), attr_word, scb4_and_bytes,
-                        p2_col_ptr, y_flip, d5_low_byte, emit_vram_write)) {
+                        p2_col_ptr, y_flip, d5_low_byte, emit_vram_write, chip_is_used)) {
                     return out;
                 }
                 ram_write_u16(ram, layer_addr + 0x04U, static_cast<std::uint16_t>(cur));
@@ -7498,10 +7512,14 @@ void place_strips_beside(const CartridgeRam& ram, std::uint32_t buf_base, std::u
         } else {
             strip.behind = static_cast<std::uint16_t>(ram_read_u16(ram, layer + (reverse ? 2U : 0U)) + 1U);
         }
-        // From back to front; those of one sprite in the order in which it draws them.
+        // From back to front; those of one sprite in the order in which it draws them, or the other way round where the chip's
+        // places are given out from the end.
         const auto key = [](const SpriteLog::Strip& s) { return static_cast<std::uint64_t>(s.behind) << 32U | s.order; };
+        const auto in_front = [&](const SpriteLog::Strip& other) {
+            return key(other) != key(strip) ? key(other) > key(strip) : reverse && other.sprite.number == strip.sprite.number;
+        };
         auto at = log.shown.count++;
-        for (; at > 0U && key(log.shown.strips[at - 1U]) > key(strip); --at) log.shown.strips[at] = log.shown.strips[at - 1U];
+        for (; at > 0U && in_front(log.shown.strips[at - 1U]); --at) log.shown.strips[at] = log.shown.strips[at - 1U];
         log.shown.strips[at] = strip;
     }
 }
@@ -7523,6 +7541,7 @@ LspcVblankFlushSpritesResult flush_lspc_sprites_vblank_impl(
         active_buf1 ? kLspcRenderBuffer0BaseAddress : kLspcRenderBuffer1BaseAddress;
     out.flushed_buffer_address = buf_base;
     out.d5_low_byte_out = d5_low_byte;
+    const bool chip_is_used = ram.picture == nullptr || !ram.picture->alone;
     ram.cycles += active_buf1 ? 30U : 40U;      // the 68000's, through the RTS
 
     if (ram.bytes[buf_base - kWorkRamBaseAddress + kLspcRenderBufferReadyFlagOffset] == 0U) {
@@ -7543,6 +7562,10 @@ LspcVblankFlushSpritesResult flush_lspc_sprites_vblank_impl(
     const bool reverse =
         (ram.bytes[kLspcSpriteReverseOrderFlagAddress - kWorkRamBaseAddress] & 0x80U) != 0U;
     out.reverse_order = reverse;
+    if (ram.picture != nullptr) {
+        const auto depths = [&ram](std::uint32_t layer) { return GamePicture::Depths{ram_read_u16(ram, layer), ram_read_u16(ram, layer + 2U)}; };
+        ram.picture->show_list(!active_buf1, reverse, depths(kLspcSpriteLayer0DescAddress), depths(kLspcSpriteLayer1DescAddress));
+    }
     ram.cycles += 22U + 52U + 28U + (reverse ? 54U + 116U : 56U + 112U) + (sort_bytes != 0U ? 2U + 2U : 0U);
 
     if (!reverse) {
@@ -7592,7 +7615,7 @@ LspcVblankFlushSpritesResult flush_lspc_sprites_vblank_impl(
                 if (!was_staged) {
                     if (!stream_lspc_scb1_column_impl(
                             p2_rom, ucur, attr_word, scb4_and_bytes,
-                            p2_col_ptr, y_flip, d5_low_byte, emit_vram_write)) {
+                            p2_col_ptr, y_flip, d5_low_byte, emit_vram_write, chip_is_used)) {
                         return out;
                     }
                     ++out.scb1_uploaded_columns;
@@ -7671,7 +7694,7 @@ LspcVblankFlushSpritesResult flush_lspc_sprites_vblank_impl(
                 if (!was_staged) {
                     if (!stream_lspc_scb1_column_impl(
                             p2_rom, ucur, attr_word, scb4_and_bytes,
-                            p2_col_ptr, y_flip, d5_low_byte, emit_vram_write)) {
+                            p2_col_ptr, y_flip, d5_low_byte, emit_vram_write, chip_is_used)) {
                         return out;
                     }
                     ++out.scb1_uploaded_columns;
@@ -8580,6 +8603,21 @@ std::array<bool, 4> emit_stage_layers_lspc_in_work_ram(
         }
         if (plan.emitted_writes && lspc_write)
             for (const auto& write : plan.writes) lspc_write(write.vram_address, write.data);
+        if (plan.emitted_writes && ram.picture != nullptr) {
+            auto& plane = ram.picture->planes[layer];
+            plane.shown = true;
+            plane.depth = ram_read_u16(ram, base + 0x2AU);
+            plane.x = ram_read_u16(ram, base + 0x82U) & 0x1FFU;
+            plane.map = ram_read_u32(ram, base + 0x2CU);
+            plane.window = ram_read_u16(ram, base + 0x34U);
+            plane.origin = ram_read_u16(ram, base + 0x30U);
+            const auto y = static_cast<std::uint16_t>(ram_read_u16(ram, base + 0x84U) << 7U);
+            for (std::size_t i = 0U; i < heights.size(); ++i) {
+                const auto word = static_cast<std::uint16_t>(y + heights[i]);
+                plane.columns[i] = {static_cast<std::uint16_t>(word >> 7U), static_cast<std::uint8_t>(word & 0x3FU),
+                    static_cast<std::uint16_t>(plan.writes[i * 2U].data + kStageLayerLspcClipBias) >= kStageLayerLspcVisibleLimit};
+            }
+        }
         if (plan.emitted_writes && ram.sprites != nullptr && ram.sprites->wide()) {
             const auto map = ram_read_u32(ram, base + 0x2CU);
             const unsigned window = ram_read_u16(ram, base + 0x34U), origin = ram_read_u16(ram, base + 0x30U);
@@ -8681,7 +8719,11 @@ RasterShimmerTimerResult run_raster_shimmer_timer_in_work_ram(
     result.offset = static_cast<std::int16_t>(offset);
     for (std::uint32_t i = 0; i < kRasterShimmerColumns; ++i) {
         reg_write(0x003C0000U, ram_read_u16(ram, 0x00105BEAU + i * 4U));
-        reg_write(0x003C0002U, static_cast<std::uint16_t>(ram_read_u16(ram, 0x00105BECU + i * 4U) + offset));
+        const auto word = static_cast<std::uint16_t>(ram_read_u16(ram, 0x00105BECU + i * 4U) + offset);
+        reg_write(0x003C0002U, word);
+        if (ram.picture != nullptr)
+            ram.picture->shake(static_cast<std::uint16_t>(ram_read_u16(ram, 0x00105BEAU + i * 4U) - ram_read_u16(ram, 0x0010D5E8U) - 0x8201U),
+                               static_cast<std::uint16_t>(word >> 7U), static_cast<std::uint8_t>(word & 0x3FU));
     }
     return result;
 }
@@ -8971,6 +9013,7 @@ std::optional<bool> draw_stage_layer_rect_with_descriptor_in_work_ram(StageLayer
     const auto map = *map_pointer;
     if (s16(base) >= 0 && map != 0U) {
         const bool blank = map == 0xFFFFFFFFU;
+        if (ram.picture != nullptr) ram.picture->fill_plane(GamePicture::plane_at(layer), base);
         const auto vram_base = static_cast<std::uint16_t>((base + 1U) * 2U);
         auto a2 = map + cell_offset;
         const auto stride = static_cast<std::uint16_t>(*map_rows << 2U);
@@ -9002,6 +9045,7 @@ std::optional<bool> draw_stage_layer_rect_with_descriptor_in_work_ram(StageLayer
                 context.reg_write(0x003C0002U, tile);
                 context.reg_write(0x003C0000U, static_cast<std::uint16_t>(address + 1U));
                 context.reg_write(0x003C0002U, attribute);
+                if (ram.picture != nullptr) ram.picture->set_tile(GamePicture::plane_at(layer), column / 2U, d1w / 2U, {tile, attribute});
                 address = static_cast<std::uint16_t>(address - d1w);
                 d1w = static_cast<std::uint16_t>((d1w & 0xFF00U) | ((d1w + 2U) & 0x3EU));
                 address = static_cast<std::uint16_t>((address & 0xFF00U) | ((address + d1w) & 0xFFU));
@@ -9377,6 +9421,7 @@ bool hide_stage_layer_sprites_in_work_ram(StageLayerRamContext& context, std::ui
     }
     if (!context.reg_write || !stage_ram_address(layer, 0x82U)) return false;
     auto& ram = context.ram;
+    if (ram.picture != nullptr) ram.picture->hide_plane(GamePicture::plane_at(layer));
     ram.bytes[layer + 0x80U - 0x100000U] = static_cast<std::uint8_t>(ram.bytes[layer + 0x80U - 0x100000U] & 0xFEU);
     const auto base = ram_read_u16(ram, layer + 0x2AU);
     if ((base & 0x8000U) != 0U) return true;
@@ -14809,6 +14854,8 @@ bool emit_scene_sprite_reset(CartridgeRam& r, const LspcSpriteConfigRunResult& c
     StageLayerRamContext scene{r, {}, {}, [&writes](std::uint32_t address, std::uint16_t value) {
         if (address >= 0x003C0000U && address < 0x003C0010U) writes.push_back({address, value});
     }, nullptr};
+    if (r.picture != nullptr) r.picture->end_scene();
+    if (r.sprites != nullptr) r.sprites->planes = {};
     // $0027F4 resets all 380 slots, including strips owned by the previous scene.
     for (std::uint16_t i = 0; i < 380; ++i) {
         const auto plan = plan_sprite_attribute_clear_step(i);
@@ -14823,6 +14870,7 @@ bool emit_scene_sprite_reset(CartridgeRam& r, const LspcSpriteConfigRunResult& c
         const std::uint32_t layer = config.layers[i];
         const auto fill = plan_stage_layer_clear_vram_strips(static_cast<std::int16_t>(ram_read_u16(r, layer + 0x2AU)));
         if (!fill.emitted_writes) continue;
+        if (r.picture != nullptr) r.picture->clear_tiles(GamePicture::plane_at(layer), ram_read_u16(r, layer + 0x2AU));
         scene.reg_write(0x003C0004U, 1U);
         scene.reg_write(0x003C0000U, fill.start_vram_address);
         for (unsigned i = 0; i < fill.word_count; ++i) scene.reg_write(0x003C0002U, 0U);

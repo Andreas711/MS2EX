@@ -10,6 +10,8 @@ namespace mslug2::video {
 
 namespace {
 
+using recomp::GamePicture;
+
 constexpr std::uint32_t kOpaque = 0xFF000000U;
 constexpr int kMaxScale = 8;
 constexpr int kBandPixels = 0x8000;     // 128 KiB
@@ -18,6 +20,10 @@ constexpr int kBandPixels = 0x8000;     // 128 KiB
 constexpr std::uint16_t kBlackCell = 0x0000U, kFirstWipeCell = 0x04E0U, kLastWipeCell = 0x04E8U;
 constexpr bool is_wipe(std::uint16_t cell) { return cell == kBlackCell || (cell >= kFirstWipeCell && cell <= kLastWipeCell); }
 
+// Between two scenes all sprites stand here, at 480, switched off, while the next one's tiles arrive in them (P1 0x0027F4). The hot air
+// does not know that the scene is over and switches some of them on again (P1 0x053A9E), where the original's picture never ends.
+constexpr std::uint16_t kPutAway = 0xF000U;
+
 }  // namespace
 
 void MovingPicture::clear() {
@@ -25,8 +31,10 @@ void MovingPicture::clear() {
     has_fix_.fill(false);
     strips_ = 0U;
     column_count_ = 0U;
+    sequence_count_ = 0U;
     only_wide_.fill(false);
     of_plane_.fill(false);
+    put_away_.fill(false);
     scenery_.fill({});
     anything_.fill({});
     ends_.fill({});
@@ -43,31 +51,61 @@ void MovingPicture::add_line(const ReferenceRenderer& renderer, const LspcState&
                              hal::TileSource& tiles, int line) {
     LineSpans found;
     LineIndices fix;
-    if (column_count_ != 0U) add_spans(found, ReferenceRenderer::read_columns(state, tiles, line, std::span(columns_).first(column_count_), found), 0U, state, palette, line);
-    add_spans(found, renderer.read_line(state, tiles, line, found, fix, wide_), 0U, state, palette, line);
+    if (column_count_ != 0U) add_spans(std::span(found).first(ReferenceRenderer::read_columns(state, tiles, line, std::span(columns_).first(column_count_), found)), 0U, palette, state.shadow, line);
+    std::size_t count = 0U;
+    for (const auto& span : std::span(found).first(renderer.read_line(state, tiles, line, found, fix, wide_))) {
+        // The chip shows sprite 0 once more at the end, wherever it is. That was never meant to be seen.
+        const bool again = wide_ && span.sprite == kSpritesPerScreen && (span.x <= -16 || span.x >= kScreenWidth);
+        if (!again && !put_away_[span.sprite]) found[count++] = span;
+    }
+    add_spans(std::span(found).first(count), 0U, palette, state.shadow, line);
+    const auto row = static_cast<std::size_t>(line) >> 3U;
+    add_front(fix, palette, state.shadow, line, [&](std::size_t column) { return state.vram[0x7000U + column * 32U + row]; });
+}
+
+template <typename Cell>
+void MovingPicture::add_front(const LineIndices& letters, std::span<const std::uint16_t> palette, bool shadow, int line, Cell&& cell) {
     if (line < kFirstVisibleLine || line >= kVblankLine) return;
     const auto row = static_cast<std::size_t>(line - kFirstVisibleLine);
-    backdrop_[row] = palette_word_to_rgb(palette[kBackdropColor], state.shadow) | kOpaque;
-    for (std::size_t x = 0U; x < fix.size(); ++x) {
-        fix_[row][x] = fix[x] != 0U ? color(fix[x], palette[fix[x]], state.shadow) : 0U;
-        has_fix_[row] = has_fix_[row] || fix[x] != 0U;
+    backdrop_[row] = palette_word_to_rgb(palette[kBackdropColor], shadow) | kOpaque;
+    for (std::size_t x = 0U; x < letters.size(); ++x) {
+        fix_[row][x] = letters[x] != 0U ? color(letters[x], palette[letters[x]], shadow) : 0U;
+        has_fix_[row] = has_fix_[row] || letters[x] != 0U;
     }
     for (const std::size_t right : {0U, 1U}) {
-        const auto cell = [&](std::size_t from_edge) { return state.vram[0x7000U + (right != 0U ? 39U - from_edge : from_edge) * 32U + (static_cast<std::size_t>(line) >> 3U)]; };
+        const auto from_edge = [&](std::size_t columns) { return cell(right != 0U ? GamePicture::kTextColumns - 1U - columns : columns); };
         auto& side = sides_[row][right];
         const auto outer = std::span(fix_[row]).subspan(right != 0U ? 39U * 8U : 0U, 8U);
-        side = {cell(0U) == kBlackCell || std::all_of(outer.begin(), outer.end(), [](std::uint32_t pixel) { return pixel == kOpaque; }), {}};
-        if (side.covered && is_wipe(cell(1U))) std::copy_n(fix_[row].begin() + (right != 0U ? 38 * 8 : 8), 8, side.pixels.begin());
+        side = {from_edge(0U) == kBlackCell || std::all_of(outer.begin(), outer.end(), [](std::uint32_t pixel) { return pixel == kOpaque; }), {}};
+        if (side.covered && is_wipe(from_edge(1U))) std::copy_n(fix_[row].begin() + (right != 0U ? 38 * 8 : 8), 8, side.pixels.begin());
     }
 }
 
-void MovingPicture::add_spans(const LineSpans& found, std::size_t count, std::size_t first_place, const LspcState& state,
-                              std::span<const std::uint16_t> palette, int line) {
-    for (std::size_t i = 0U; i < count; ++i) {
-        const auto& from = found[i];
+void MovingPicture::read_direct(const DirectPicture& picture) {
+    places_.fill({});
+    for (const auto number : picture.order()) {
+        const auto shape = picture.shape(number);
+        const int y = shape.y & 0x1FF;
+        places_[number] = {static_cast<std::int16_t>(shape.x), static_cast<std::int16_t>(y >= 0x100 ? y - 0x200 : y),
+            static_cast<std::uint16_t>(shape.beside && !wide_ ? 0 : shape.rows), static_cast<std::uint16_t>(shape.shrink_x << 8U | shape.shrink_y), 0U, 0U, number};
+        of_plane_[number] = DirectPicture::of_plane(number);
+        only_wide_[number] = shape.beside && wide_;
+        sequence_[sequence_count_++] = number;
+    }
+}
+
+void MovingPicture::add_direct_line(const DirectPicture& picture, const LspcState& clock, std::span<const std::uint16_t> palette, hal::TileSource& tiles, int line) {
+    DirectPicture::Spans found;
+    LineIndices letters;
+    add_spans(std::span(found).first(picture.read_line(tiles, clock, line, found, letters)), 0U, palette, clock.shadow, line);
+    const auto& text = picture.picture().text;
+    const auto row = static_cast<std::size_t>(line) >> 3U;
+    add_front(letters, palette, clock.shadow, line, [&](std::size_t column) { return text[column * GamePicture::kTextRows + row]; });
+}
+
+void MovingPicture::add_spans(std::span<const SpriteSpan> found, std::size_t first_place, std::span<const std::uint16_t> palette, bool shadow, int line) {
+    for (const auto& from : found) {
         if (first_place != 0U && from.sprite > strips_) continue;
-        // The chip shows sprite 0 once more, wherever it is. That was never meant to be seen.
-        if (wide_ && first_place == 0U && from.sprite == kSpritesPerScreen && (from.x <= -16 || from.x >= kScreenWidth)) continue;
         auto& span = spans_.emplace_back();
         span.sprite = static_cast<std::uint16_t>(first_place + from.sprite);
         span.x = first_place != 0U ? static_cast<std::int16_t>(places_[span.sprite].x + from.x) : from.x;
@@ -80,7 +118,7 @@ void MovingPicture::add_spans(const LineSpans& found, std::size_t count, std::si
         }
         for (unsigned left = from.opaque; left != 0U; left &= left - 1U) {
             const auto pixel = static_cast<std::size_t>(std::countr_zero(left));
-            span.pixels[pixel] = color(from.colors[pixel], palette[from.colors[pixel]], state.shadow);
+            span.pixels[pixel] = color(from.colors[pixel], palette[from.colors[pixel]], shadow);
         }
     }
 }
@@ -128,8 +166,8 @@ void MovingPicture::find_ends(const MovingPicture* before) {
             const int x = right != 0U ? kScreenWidth + away : -away;
             const bool visible = with_sprites[static_cast<std::size_t>(at)] + kVisibleLines <= least_with_sprites;
             const auto was_there = [&](std::size_t place) { return before != nullptr && before->ends_[right].place == static_cast<int>(place) && std::abs(before->ends_[right].x - x) <= 32; };
-            for (std::size_t place = 0U; place < static_cast<std::size_t>(kSpritesPerScreen); ++place)
-                if ((of_plane_[place] || !planes) && places_[place].rows != 0U && places_[place].x + (right != 0U ? 16 : 0) == x && (visible || was_there(place))) {
+            for (const std::size_t place : std::span(sequence_).first(sequence_count_))
+                if ((of_plane_[place] || (!planes && !only_wide_[place])) && places_[place].rows != 0U && places_[place].x + (right != 0U ? 16 : 0) == x && (visible || was_there(place))) {
                     ends_[right] = {static_cast<std::int16_t>(x), static_cast<std::int16_t>(place)};
                     break;
                 }
@@ -139,7 +177,20 @@ void MovingPicture::find_ends(const MovingPicture* before) {
 
 void MovingPicture::set_strips(const LspcState& state, std::span<const std::uint16_t> behind, std::span<const std::int16_t> left_edges) {
     strips_ = std::min({behind.size(), left_edges.size(), static_cast<std::size_t>(kStrips)});
-    std::copy_n(behind.begin(), strips_, behind_.begin());
+    sequence_count_ = 0U;
+    std::size_t next = 0U;
+    const auto add_strips_behind = [&](std::size_t place) {
+        for (; next < strips_ && behind[next] <= place; ++next) {
+            const auto strip = static_cast<std::size_t>(kPlaces) + next;
+            only_wide_[strip] = true;
+            sequence_[sequence_count_++] = static_cast<std::uint16_t>(strip);
+        }
+    };
+    for (std::size_t place = 0U; place < static_cast<std::size_t>(kPlaces); ++place) {
+        add_strips_behind(place);
+        sequence_[sequence_count_++] = static_cast<std::uint16_t>(place);
+    }
+    add_strips_behind(static_cast<std::size_t>(kPlaces));
     for (std::size_t i = 0U; i < strips_; ++i) {
         const auto sprite = i + 1U;
         const auto scb3 = state.vram[0x8200U + sprite];
@@ -152,7 +203,7 @@ void MovingPicture::set_strips(const LspcState& state, std::span<const std::uint
 void MovingPicture::add_strips(const ReferenceRenderer& renderer, const LspcState& state, std::span<const std::uint16_t> palette, hal::TileSource& tiles, int line) {
     LineSpans found;
     LineIndices fix;
-    add_spans(found, renderer.read_line(state, tiles, line, found, fix, true), static_cast<std::size_t>(kPlaces) - 1U, state, palette, line);
+    add_spans(std::span(found).first(renderer.read_line(state, tiles, line, found, fix, true)), static_cast<std::size_t>(kPlaces) - 1U, palette, state.shadow, line);
 }
 
 void MovingPicture::sort(const MovingPicture* before) {
@@ -189,6 +240,7 @@ void MovingPicture::read_places(const LspcState& state, std::span<const Referenc
         places_[sprite] = place;
     }
     places_[static_cast<std::size_t>(kSpritesPerScreen)] = places_[0];
+    for (sequence_count_ = 0U; sequence_count_ < static_cast<std::size_t>(kPlaces); ++sequence_count_) sequence_[sequence_count_] = static_cast<std::uint16_t>(sequence_count_);
     for (const auto& column : planes) {
         if (column.sprite >= kSpritesPerScreen) continue;
         of_plane_[column.sprite] = true;
@@ -198,6 +250,10 @@ void MovingPicture::read_places(const LspcState& state, std::span<const Referenc
         const int y = (0x200 - (column.position_and_height >> 7U)) & 0x1FF;
         places_[column.sprite].y = static_cast<std::int16_t>(y >= 0x100 ? y - 0x200 : y);
         places_[column.sprite].rows = column.position_and_height & 0x3FU;
+    }
+    for (std::size_t sprite = 0U; sprite < static_cast<std::size_t>(kSpritesPerScreen); ++sprite) {
+        put_away_[sprite] = state.vram[0x8400U + sprite] == kPutAway && (state.vram[0x8200U + sprite] & 0x40U) == 0U && !of_plane_[sprite];
+        if (put_away_[sprite]) places_[sprite].rows = 0U;
     }
 }
 
@@ -260,7 +316,7 @@ void MovingPicture::visit_pieces(const Moves& moves, std::span<const Extra> extr
         for (const auto& other : extra)
             if (other.behind == place && other.other != nullptr) add(*other.other, other.sprite, other.move);
         add(*this, place, moves[place]);
-        if (!continued || place >= static_cast<std::size_t>(kPlaces)) return;
+        if (!continued) return;
         // Behind everything that is in front of them, so that a figure can still walk before them.
         for (const std::size_t right : {0U, 1U}) {
             if (places_[place].x + (right != 0U ? 16 : 0) != ends_[right].x || !(of_plane_[place] || ends_[right].place == static_cast<int>(place))) continue;
@@ -268,15 +324,8 @@ void MovingPicture::visit_pieces(const Moves& moves, std::span<const Extra> extr
                 add(*this, place, {moves[place].x + static_cast<float>(right != 0U ? away : -away), moves[place].y});
         }
     };
-    std::size_t strip = 0U;
-    const auto add_strips_behind = [&](std::size_t place) {
-        for (; view.wide && strip < strips_ && behind_[strip] <= place; ++strip) add_place(static_cast<std::size_t>(kPlaces) + strip);
-    };
-    for (std::size_t sprite = 0U; sprite < static_cast<std::size_t>(kPlaces); ++sprite) {
-        add_strips_behind(sprite);
-        if (view.wide || !only_wide_[sprite]) add_place(sprite);
-    }
-    add_strips_behind(static_cast<std::size_t>(kPlaces));
+    for (const std::size_t place : std::span(sequence_).first(sequence_count_))
+        if (view.wide || !only_wide_[place]) add_place(place);
 }
 
 void MovingPicture::read_scene(const Moves& moves, std::span<const Extra> extra, View view, int scale, Scene& out) const {

@@ -9,7 +9,7 @@ A machine player plays each mission twice at once: with the new part and without
 
   * work RAM, the exact picture and the original's sound must be the same: neither part ever touches the game;
   * the picture that the graphics card puts together must be the one that the usual renderer draws, pixel for pixel: at sizes from
-    1 to 8, exact, smooth, wide and both, with Direct3D 12 and with Vulkan;
+    1 to 8, exact, smooth, wide and both, also without the original's video chip, with Direct3D 12 and with Vulkan;
   * the new sound, as it is when nothing else is chosen, must be the original's, within 2 of 32768 but for peaks, and as strong above
     9.5 kHz, also after going back in time as the online game does.
 
@@ -42,14 +42,14 @@ def picture(mission, display, driver, periods, seed):
     code, text = run("card_probe", mission, periods, seed, display, *([driver] if driver else []))
     seen = values(text)
     good = code == 0 and seen.get("pictures") == periods and all(seen.get(key) == 0 for key in ("wrong", "ram", "sound", "exact"))
-    return "skipped" if code == 3 else "ok" if good else "FAIL", f"mission {mission} picture {display:6} {text}"
+    return "skipped" if code == 3 else "ok" if good else "FAIL", f"mission {mission} picture {display:11} {text}"
 
 
 def sound(mission, periods, seed):
     code, text = run("mixer_probe", mission, periods, seed)
     seen = values(text)
     good = code == 0 and seen.get("ram") == 0 and seen.get("sound") == 0 and seen.get("farthest", 99) <= 2 and abs(seen["high_after"] - seen["high_before"]) < 0.1
-    return "ok" if good else "FAIL", f"mission {mission} sound          {text}"
+    return "ok" if good else "FAIL", f"mission {mission} sound               {text}"
 
 
 def main():
@@ -65,7 +65,7 @@ def main():
         work = [pool.submit(sound, mission, 2 * args.periods, args.seed) for mission in args.missions]
         if not args.sound_only:
             work += [pool.submit(picture, mission, display, drivers[(mission + number) % len(drivers)], args.periods, args.seed + number)
-                     for mission in args.missions for number, display in enumerate(("plain", "wide", "smooth", "both"))]
+                     for mission in args.missions for number, display in enumerate(("plain", "wide", "smooth", "both", "direct-both"))]
         results = [one.result() for one in work]
     for state, text in results:
         print(f"{state:7} {text}")

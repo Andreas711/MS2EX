@@ -38,6 +38,8 @@ struct SpriteSpan {
 };
 using LineSpans = std::array<SpriteSpan, static_cast<std::size_t>(kSpritesPerLine) + 1U>;
 
+struct ColumnShape;      // src/video/tile_row.h
+
 class ReferenceRenderer {
 public:
     // Picks the sprites of beam line `line`. The chip does this one line ahead, so a frame calls select_sprites(line),
@@ -61,11 +63,8 @@ public:
 private:
     template <int Left, int Right, typename Emit>
     void visit_sprites(const LspcState& state, hal::TileSource& tiles, int line, Emit&& emit) const noexcept;
-    struct Pixels;
-    static void set_span(SpriteSpan& span, unsigned sprite, int x, const Pixels& pixels) noexcept;
-    struct Shape { int x = 0, y = 0, rows = 0; unsigned shrink_x = 0U, shrink_y = 0U; };
     template <int Left, int Right, typename Emit>
-    static void visit_sprite(const LspcState& state, hal::TileSource& tiles, int line, unsigned sprite, unsigned number, const Shape& shape, Emit&& emit) noexcept;
+    static void visit_sprite(const LspcState& state, hal::TileSource& tiles, int line, unsigned sprite, unsigned number, int x, const ColumnShape& shape, Emit&& emit) noexcept;
     // The sprite list ends in one 0 entry unless it is full: the chip then draws sprite 0 once more.
     std::array<std::uint16_t, kSpritesPerLine> sprites_{};
     int count_ = 0;

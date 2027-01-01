@@ -15,6 +15,7 @@ On top of that come a few things the arcade machine never had. They are all off 
 - **No slowdown**, at the press of a key.
 - **Two players online**, directly from one computer to the other.
 - **Light and picture tube**, experimental: explosions shine on what is around them, or the game looks as it did on an arcade screen.
+- **Nothing vanishes**, experimental: the arcade machine drops parts of cars and soldiers when too much is going on at once. Here they can stay whole.
 - **Music and effects apart**, experimental: a volume for each of them, and a little echo if you like.
 - **Four players** at one computer, as a mod: two more soldiers with their own lives, weapons and scores.
 - **Mods:** change values, texts, colours, pictures, sounds and rules with a text file.
@@ -48,6 +49,13 @@ are up to you:
 | **Picture tube (a detail)** | **Sound (Escape, Options)** |
 | <img src="docs/images/picture-tube.png" alt="Mission 6 enlarged: the lines and dots of an arcade screen over an explosion and a watchtower" width="400"> | <img src="docs/images/menu-sound.png" alt="The options of the sound: volume, new sound, music, effects, room echo, soft samples" width="400"> |
 
+The arcade machine can only show so much on one line. In a big explosion it drops parts of cars and soldiers, and so does MS2EX, unless you
+switch on the [direct picture](docs/new-engine.md#how-the-direct-picture-works):
+
+| As on the arcade machine | Direct picture |
+| :---: | :---: |
+| <img src="docs/images/direct-off.png" alt="Mission 5 during an explosion: the upper halves of a taxi and a truck are missing" width="400"> | <img src="docs/images/direct-on.png" alt="The same moment with the direct picture: taxi, truck and soldiers are whole" width="400"> |
+
 With the [mod for four players](docs/modding.md#four-players), all four soldiers are in the game together:
 
 <img src="docs/images/four-players.png" alt="Mission 1 with four players: Tarma on a truck, Eri, Fio and Marco in the market street, and the scores of all four" width="812">
@@ -56,7 +64,7 @@ The menus lie over the game, which waits behind them:
 
 | Options (**Escape**) | Missions (**F2**) |
 | :---: | :---: |
-| <img src="docs/images/menu-options.png" alt="The options of the picture: smooth movement, wide picture, new renderer, light, picture tube, full screen, window size" width="400"> | <img src="docs/images/menu-missions.png" alt="The mission menu over the title" width="400"> |
+| <img src="docs/images/menu-options.png" alt="The options of the picture: smooth movement, wide picture, new renderer, light, picture tube, direct picture, full screen, window size" width="400"> | <img src="docs/images/menu-missions.png" alt="The mission menu over the title" width="400"> |
 | **Mods (F4)** | **Online (F8)** |
 | <img src="docs/images/menu-mods.png" alt="The mod menu with smooth movement, the wide picture, four players and double jump switched on" width="400"> | <img src="docs/images/menu-online.png" alt="The online menu: host a game, join a game" width="400"> |
 
@@ -105,7 +113,7 @@ The first gamepad is player 1, the second one player 2. If player 1 plays on the
 | **M** | Sound off and on |
 
 Every key and button can be changed under **Escape**, **Options**, and the other players can have keys as well. Lives, difficulty, red blood,
-volume, memory cards, light, picture tube and more are there, too: see [Playing](docs/playing.md).
+volume, memory cards, light, picture tube, the direct picture and more are there, too: see [Playing](docs/playing.md).
 
 ## How close is it to the original?
 
@@ -116,7 +124,7 @@ compared as well, and so is almost every single branch of the program.
 The slowdown is modelled from the time that the original's processor needs. About 99 of 100 frames take exactly as long as on the arcade
 machine, and a whole mission normally comes out within 0.2 percent.
 
-The wide picture, the new renderer, the new sound, the smooth movement and the online game only change what you see and hear and how the
+The wide picture, the new renderer, the direct picture, the new sound, the smooth movement and the online game only change what you see and hear and how the
 controls get there, never the game. Mods can change it, as you like.
 
 MAME is only used for these comparisons. There is no emulator inside of MS2EX.
@@ -127,8 +135,8 @@ please report what you find. The Android app is newer still: it passes the same 
 far. Nobody has tried macOS yet.
 Playing online has been tested over simulated bad connections and between two computers in one home, not yet between two homes. Four players
 have been tested in all six missions, but by bots: not yet by four people with gamepads. The new renderer has run on one graphics card so far,
-with Direct3D 12 and Vulkan on Windows, and on Linux only with a software driver; if yours cannot do it, the game goes on with the usual picture. Version 0.4.0 cannot play online with
-0.3.0 or older, because its slowdown is closer to the original's: take the same version on both computers.
+with Direct3D 12 and Vulkan on Windows, and on Linux only with a software driver; if yours cannot do it, the game goes on with the usual picture. From version 0.4.0 on, you cannot play online with
+0.3.0 or older, because the slowdown is closer to the original's: take the same version on both computers.
 
 ## Build it yourself
 

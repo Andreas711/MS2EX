@@ -27,7 +27,7 @@
 namespace mslug2::runtime {
 
 // Whether this column of a scroll plane, right of the original's picture, shows what stood there 512 pixels earlier because the
-// plane's map ends before it. `position`: the chip's word for it.
+// plane's map ends before it (video::is_old_column). `position`: the chip's word for it.
 [[nodiscard]] bool shows_old_column(std::span<const std::uint8_t> p1, const recomp::SpriteLog::PlaneColumn& column, std::uint16_t position);
 
 class SmoothDisplay {
@@ -84,10 +84,11 @@ public:
     [[nodiscard]] const Statistics& statistics() const { return statistics_; }
 
 private:
-    // The chip's places, and after them the strips beside the picture.
+    // The chip's places, and after them the strips beside the picture. Without the chip: those of video::DirectPicture.
     static constexpr std::size_t kChipPlaces = static_cast<std::size_t>(video::MovingPicture::kPlaces);
     static constexpr std::size_t kPlaces = static_cast<std::size_t>(video::MovingPicture::kAllPlaces);
     static_assert(recomp::SpriteLog::kPlaces == kChipPlaces && recomp::SpriteLog::kStrips == static_cast<std::size_t>(video::MovingPicture::kStrips));
+    static_assert(video::DirectPicture::kParts == kPlaces);
 
     struct Recorded final : PictureObserver {
         video::MovingPicture picture{};
@@ -95,20 +96,27 @@ private:
         const recomp::SpriteLog* source = nullptr;      // the log of the session that is recorded, if the picture is wide
         std::span<const std::uint8_t> p1{}, p2{};       // the maps of the scroll planes, and the tile numbers of its strips
         const video::MovingPicture* before = nullptr;   // the picture before this one, if it belongs to the same scene
+        bool direct = false;                            // the session drew without the video chip: then the places are the parts of that picture
         [[nodiscard]] const recomp::SpriteLog::Sprite& sprite(std::size_t place) const {
-            return place < kChipPlaces ? log.places[place] : log.shown.strips[place - kChipPlaces].sprite;
+            return direct ? parts_[place] : place < kChipPlaces ? log.places[place] : log.shown.strips[place - kChipPlaces].sprite;
         }
-        [[nodiscard]] std::size_t used() const { return kChipPlaces + log.shown.count; }    // places
+        [[nodiscard]] std::size_t used() const { return direct ? kPlaces : kChipPlaces + log.shown.count; }     // places
         void begin_picture() override { picture.clear(); }
         void line(int line, const DisplayState& display, hal::TileSource& tiles, video::ReferenceRenderer& renderer) override;
+        void line(int line, const DisplayState& display, hal::TileSource& tiles, const recomp::GamePicture& game) override;
         void end_picture() override {}
     private:
+        video::DirectPicture described_{};
+        std::array<recomp::SpriteLog::Sprite, kPlaces> parts_{};
         void place_strips(const video::LspcState& chip);
         video::ReferenceRenderer margin_{}, beside_{};
         std::unique_ptr<video::LspcState> strips_{};    // the strips, as if they were in a chip of their own
     };
     struct Actors final : recomp::NativeActorObserver {     // tells the log whose frame runs
-        void before_actor_frame(const recomp::CartridgeRam& ram, std::uint32_t actor) override { if (ram.sprites != nullptr) ram.sprites->actor = actor; }
+        void before_actor_frame(const recomp::CartridgeRam& ram, std::uint32_t actor) override {
+            if (ram.sprites != nullptr) ram.sprites->actor = actor;
+            if (ram.picture != nullptr) ram.picture->actor = actor;
+        }
     };
     // How a sprite came to its place in a picture.
     struct Step {

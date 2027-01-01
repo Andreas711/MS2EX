@@ -28,7 +28,7 @@ from audit_recomp import ROOT
 SDK = Path(os.environ.get("ANDROID_HOME", ROOT / "build/android-sdk"))
 OUTPUT = ROOT / "build/android/check"
 THERE = "/data/local/tmp/ms2ex"
-TESTS = ("recomp_tests", "stage_tests", "display_tests", "sound_tests", "mod_tests", "smooth_tests", "touch_tests", "options_tests", "archive_tests", "online_tests")
+TESTS = ("recomp_tests", "stage_tests", "display_tests", "sound_tests", "mod_tests", "smooth_tests", "direct_tests", "touch_tests", "options_tests", "archive_tests", "online_tests")
 TOOLS = ("play_scripts", "display_probe", "sound_probe")
 BUTTONS = "90:0:1,94:0:0,120:10,124:0,900:18,960:10,964:18,1100:28,1140:8,1300:48,1320:8,1500:19,1560:11,1800:28,1840:8,2100:0:10,2110:0:1,2120:8"
 
@@ -102,6 +102,9 @@ def main():
             seed, work = str(args.seed), []
             for mission in range(1, 7):
                 work.append((f"mission {mission}", ("play_scripts", "wide", "{rom}", str(mission), "1", str(args.frames), seed, f"{{out}}/{mission}.txt"), (f"{mission}.txt",)))
+            for mission in (2, 5):      # the picture without the video chip, beside the one with it
+                work.append((f"mission {mission}, direct picture", ("play_scripts", "direct", "{rom}", str(mission), "1", str(args.frames), seed, f"{{out}}/direct_{mission}.txt"),
+                             (f"direct_{mission}.txt",)))
             work.append(("two players online", ("play_scripts", "online", "{rom}", "2", "2", str(args.frames), seed, "{out}/online.txt", "45", "25", "0.03", "0.0002"), ("online.txt",)))
             work.append(("sound", ("sound_probe", "session", "{rom}", "boot", "4000", BUTTONS, "{out}/sound.pcm"), ("sound.pcm",)))
             work.append(("picture and memory", ("display_probe", "play", "{rom}", "boot", "4000", BUTTONS, "{out}/picture", "{out}/ram", "{out}/vram"), ("picture", "ram", "vram")))

@@ -82,12 +82,15 @@ struct SpriteLog {
     std::array<PlaneColumn, kPlaces> planes{};      // by their places
 };
 
+struct GamePicture;
+
 struct CartridgeRam {
     WorkRam bytes{};
     // 68000 cycles that the routines which count them have taken, along the path that they took. For the original's pace only:
     // no game code reads it, and it wraps.
     std::uint32_t cycles = 0U;
     SpriteLog* sprites = nullptr;       // filled in if somebody wants it
+    GamePicture* picture = nullptr;     // the same
 };
 
 struct ObjectAllocationInput {

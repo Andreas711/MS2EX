@@ -101,16 +101,33 @@ void SmoothDisplay::Recorded::place_strips(const video::LspcState& chip) {
     picture.set_strips(*strips_, std::span(behind).first(count), std::span(left_edges).first(count));
 }
 
-// The 32 places of a scroll plane go round. The game writes nothing for columns that the map does not have (P1 0x0966F4,
-// 0x096C62), so these keep what they had. Skies are made for that: their maps have 32 columns, or a multiple, and go round for
-// ever. Other maps end where the original's screen ends, and what follows was never meant to be seen. Two maps of other widths
-// do go round on the original's screen, in Missions 2 and 4.
 bool shows_old_column(std::span<const std::uint8_t> p1, const recomp::SpriteLog::PlaneColumn& column, std::uint16_t position) {
-    constexpr std::uint32_t kGoesRound33 = 0x0C7A66U, kGoesRound144 = 0x0CAC82U;
-    if (column.column < 0 || column.map == kGoesRound33 || column.map == kGoesRound144 || std::size_t{column.map} + 10U > p1.size()) return false;
-    const int width = p1[column.map + 8U] << 8U | p1[column.map + 9U];
-    // Places from here on are at the picture's left side already, where the old column is the right one.
-    return column.column >= width && width % 32 != 0 && (position >> 7U) < video::kScreenWidth + video::kWideRight;
+    return video::is_old_column(p1, column.map, column.column, position >> 7U);
+}
+
+void SmoothDisplay::Recorded::line(int line, const DisplayState& display, hal::TileSource& tiles, const recomp::GamePicture& game) {
+    const auto& palette = display.palettes.active_bank == 0U ? display.palettes.bank0 : display.palettes.bank1;
+    const auto add = [&](int from, int to) {
+        for (int at = from; at < to; ++at) picture.add_direct_line(described_, display.lspc, palette, tiles, at);
+    };
+    if (line == video::kFirstVisibleLine) {
+        direct = true;
+        described_.read(game, p1, p2, {source != nullptr, false});
+        parts_.fill({});
+        for (const auto part : described_.order()) {
+            if (video::DirectPicture::of_plane(part)) continue;
+            const auto number = described_.part(part).figure;
+            const auto& figure = game.shown().figures[number];
+            parts_[part] = {figure.actor, figure.drawing, figure.x, figure.y, number};
+        }
+        picture.read_direct(described_);
+        add(line - video::MovingPicture::kMargin, line);
+    }
+    add(line, line + 1);
+    if (line + 1 == video::kVblankLine) {
+        add(line + 1, line + 1 + video::MovingPicture::kMargin);
+        picture.sort(before);
+    }
 }
 
 void SmoothDisplay::Recorded::line(int line, const DisplayState& display, hal::TileSource& tiles, video::ReferenceRenderer& renderer) {
@@ -131,12 +148,15 @@ void SmoothDisplay::Recorded::line(int line, const DisplayState& display, hal::T
         }
     };
     if (line == video::kFirstVisibleLine) {
+        direct = false;
         std::array<video::ReferenceRenderer::Column, kChipPlaces> columns;
         std::size_t count = 0U;
         for (std::size_t place = 0U; source != nullptr && place < kChipPlaces; ++place) {
             const auto& column = source->planes[place];
-            if (column.used && display.lspc.vram[0x8200U + place] == column.written)
-                columns[count++] = {static_cast<std::uint16_t>(place), shows_old_column(p1, column, display.lspc.vram[0x8400U + place]) ? std::uint16_t{0U} : column.full};
+            if (!column.used || source->places[place].record != 0U) continue;
+            // The hot air writes heights of its own. Then it is the chip that knows.
+            const bool as_written = display.lspc.vram[0x8200U + place] == column.written;
+            columns[count++] = {static_cast<std::uint16_t>(place), !as_written || shows_old_column(p1, column, display.lspc.vram[0x8400U + place]) ? std::uint16_t{0U} : column.full};
         }
         picture.read_places(display.lspc, std::span(columns).first(count));     // as the picture begins; raster interrupts only shake a few lines
         if (source != nullptr) place_strips(display.lspc);
@@ -181,6 +201,7 @@ void SmoothDisplay::run_period(const hal::PadState& input, hal::FrameBuffer& fra
         return;
     }
     now.log = *log_;
+    if (recorded_[last_].direct != now.direct) fresh_ = true;       // places mean something else
 
     // How everything came to where it is now.
     old_motions_ = motions_;
@@ -216,6 +237,7 @@ void SmoothDisplay::run_period(const hal::PadState& input, hal::FrameBuffer& fra
     if (ahead_.stopped()) return;
     mark_actors(next, next.log);
     menus_[1].take(ahead_);
+    if (next.direct != now.direct) return;
     compare(now, next, steps_, onward_, unused_strips_, coming_);
     for (std::size_t place = 0U; place < kPlaces; ++place) {
         const auto& step = onward_[place];
@@ -234,7 +256,8 @@ void SmoothDisplay::run_period(const hal::PadState& input, hal::FrameBuffer& fra
 
 void SmoothDisplay::mark_actors(Recorded& recorded, const recomp::SpriteLog& log) {
     video::MovingPicture::Actors actors;
-    for (std::size_t place = 0U; place < kPlaces; ++place) actors[place] = place >= kChipPlaces || log.places[place].actor != 0U;
+    for (std::size_t place = 0U; place < kPlaces; ++place)
+        actors[place] = recorded.direct ? place >= video::DirectPicture::kFirstStrip : place >= kChipPlaces || log.places[place].actor != 0U;
     recorded.picture.set_actors(actors);
 }
 
@@ -326,7 +349,7 @@ void SmoothDisplay::compare(const Recorded& before, const Recorded& after, Steps
     const auto& old_places = before.picture.places();
     const auto& places = after.picture.places();
     const auto of_plane = [&](std::size_t place) {
-        return place >= kChipPlaces || (after.log.places[place].actor == 0U && before.log.places[place].actor == 0U);
+        return after.direct ? video::DirectPicture::of_plane(place) : place >= kChipPlaces || (after.log.places[place].actor == 0U && before.log.places[place].actor == 0U);
     };
     constexpr int kNear = 32;
     const auto moved = [&](std::size_t place) {
@@ -337,7 +360,7 @@ void SmoothDisplay::compare(const Recorded& before, const Recorded& after, Steps
         return of_plane(place) && places[place].rows != 0U && old_places[place].rows != 0U && std::abs(x) <= kNear && std::abs(y) <= kNear;
     };
     const auto same_plane = [](const auto& a, const auto& b) { return a.y == b.y && a.rows == b.rows && ((a.x - b.x) & 15) == 0; };
-    constexpr auto kSprites = static_cast<std::size_t>(video::kSpritesPerScreen);
+    const auto kSprites = after.direct ? video::DirectPicture::kFirstStrip : static_cast<std::size_t>(video::kSpritesPerScreen);
     for (std::size_t place = 1U; place < kSprites; ++place) {
         const bool shown = places[place].rows != 0U, was_shown = old_places[place].rows != 0U;
         if ((!shown && !was_shown) || !of_plane(place)) continue;

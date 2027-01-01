@@ -194,6 +194,7 @@ bool save_diagnostics(const std::filesystem::path& directory, const std::string&
     report << message << "\nDisplay periods: " << session.periods() << "\nOrigin: " << origin(start)
            << "\nPacing: " << (slowdown ? "original" : "fixed") << '\n';
     if (!mods.empty()) report << "Mods: " << mods << '\n';
+    if (session.draws_direct()) report << "Picture: drawn without the video chip, so the file of its memory is out of date\n";
     report.flush();
     const bool ok = data_ok && static_cast<bool>(report);
     if (!ok) std::cerr << "MSlug2: could not write diagnostics in " << shown(directory) << '\n';
@@ -281,7 +282,7 @@ constexpr const char* kUsage =
     "usage: MSlug2 [--roms PLACE] [--scale N] [--periods N] [--screenshot FILE.bmp] [--missions] [--attract] [--unpaced]\n"
     "              [--volume N] [--silent] [--slowdown | --no-slowdown] [--smooth | --no-smooth] [--rate N] [--wide | --no-wide]\n"
     "              [--full-screen] [--touch] [--four-players] [--first-gamepad 1|2]\n"
-    "              [--new-renderer [--light] [--tube]] [--new-sound [--music N] [--effects N] [--room N] [--soft-samples]]\n"
+    "              [--new-renderer [--light] [--tube]] [--direct-picture] [--new-sound [--music N] [--effects N] [--room N] [--soft-samples]]\n"
     "              [--save FILE] [--no-save] [--card FILE] [--host [PORT] | --join ADDRESS] [--friend ADDRESS] [--delay N]\n"
     "              [--mods NAME,NAME | --no-mods] [--mods-dir DIR]\n"
     "              [--lives N] [--difficulty N] [--continues on|off] [--play-time N] [--blood on|off] [--demo-sound on|off]\n"
@@ -306,6 +307,7 @@ constexpr const char* kUsage =
     "  --new-renderer    experimental: the graphics card draws the picture (docs/new-engine.md)\n"
     "  --light           with --new-renderer: fire, flashes and shots shine on what is around them\n"
     "  --tube            with --new-renderer: like the screen of an arcade machine\n"
+    "  --direct-picture  experimental: drawn without the original's video chip, so that nothing vanishes where much is going on\n"
     "  --new-sound       experimental: music and effects apart, and no hard clipping (docs/new-engine.md)\n"
     "  --music N, --effects N   with --new-sound: their volumes in percent, 0 to 100 (default 100)\n"
     "  --room N          with --new-sound: echo of the effects in percent, 0 to 100 (default 0)\n"
@@ -624,6 +626,7 @@ int play(Options& options) {
     bool slowdown = chosen.is_on("slowdown"), slowdown_at_start = slowdown;
     std::vector<SlowdownEvent> switches;
     session->set_pacing(slowdown ? runtime::Pacing::original : runtime::Pacing::fixed);
+    session->set_direct_picture(chosen.is_on("direct-picture"));
     auto start = first_scene(chosen);
     const auto cannot_begin = [&options] {
         report_failure(options, "The game could not be started. Please report this.");
@@ -913,6 +916,10 @@ int play(Options& options) {
                     if (name == "sound" || name == "volume") use_sound();
                     if (name == "new-sound" || mix) use_mixer();
                     if (look) use_look();
+                    if (name == "direct-picture") {
+                        notice = chosen.is_on(name) ? "Drawn without the video chip." : "Drawn as by the original's video chip.";
+                        notice_frames = 120U;
+                    }
                     if (name == "full-screen") platform.set_full_screen(chosen.is_on(name));
                     if (name == "first-gamepad") platform.set_keys(chosen);
                     if (name == "scale") platform.set_window_scale(chosen.number(name));
@@ -1042,6 +1049,8 @@ int play(Options& options) {
                 if (card_gone) display_problem.clear();
             }
         }
+        // Again and again: a game over the network goes back in time, and then to what was chosen at that time.
+        session->set_direct_picture(chosen.is_on("direct-picture"));
         // In a game over the network the host's choice counts.
         if (!playing_online() && slowdown != chosen.is_on("slowdown")) {
             slowdown = !slowdown;

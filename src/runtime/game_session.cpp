@@ -105,7 +105,9 @@ bool GameSession::power_on(PowerOn start) {
     timed_head_ = timed_count_ = 0U;
     test_pixel_ = -1;
     logo_due_ = false;
+    system_screen_ = start == PowerOn::machine;
     auto& ram = state_.ram;
+    if (picture_from_ != PictureFrom::chip) begin_description();
     auto& b = ram.bytes;
     // An MVS sold in Europe.
     b[0xFD82] = 0x80;
@@ -156,6 +158,12 @@ bool GameSession::start_cartridge() {
     const auto reset = recomp::clear_lspc_vram_and_reset_sprite_pool_in_work_ram(ram);
     if (!reset.config_run.valid || reset.config_run.trapped) return false;
     std::fill_n(state_.display.lspc.vram.begin(), reset.scb1_word_count, reset.scb1_fill_value);
+    if (ram.picture != nullptr) {       // the same: nothing is there yet, and that is all there is to know about it
+        begin_description();
+        for (auto& list : ram.picture->lists) list.whole = true;
+        change_over();
+    }
+    system_screen_ = false;
     recomp::FrameList<recomp::LspcRegisterWrite> writes;
     if (!recomp::emit_scene_sprite_reset(ram, reset.config_run, writes)) return false;
     for (const auto& write : writes) write_display(write.address, write.data, 2U);
@@ -199,7 +207,70 @@ bool GameSession::finish_list_wait() {
 }
 
 void GameSession::write_display(std::uint32_t address, std::uint32_t data, std::uint8_t width) {
+    // The chip's memory is behind three of its registers. The letters come that way, too.
+    if (const auto port = address - 0x003C0000U; state_.ram.picture != nullptr && port < 6U) {
+        if (width == 4U) {
+            state_.ram.picture->write_letters(port, static_cast<std::uint16_t>(data >> 16U));
+            state_.ram.picture->write_letters(port + 2U, static_cast<std::uint16_t>(data));
+        } else {
+            state_.ram.picture->write_letters(port, static_cast<std::uint16_t>(data));
+        }
+        if (!keeps_chip()) return;
+    }
     video::write_register(state_.display.lspc, address, data, width);
+}
+
+void GameSession::set_direct_picture(bool direct) {
+    switch (picture_from_) {
+    case PictureFrom::chip:
+        if (!direct) return;
+        video::picture_from_chip(state_.display.lspc, state_.ram, begin_description());
+        picture_from_ = PictureFrom::chip_for_now;
+        break;
+    case PictureFrom::game:
+        if (direct) return;
+        video::chip_from_picture(*description_, state_.display.lspc);
+        picture_from_ = PictureFrom::game_for_now;
+        break;
+    case PictureFrom::chip_for_now:     // the chip still has everything
+        if (direct) return;
+        picture_from_ = PictureFrom::chip;
+        state_.ram.picture = nullptr;
+        return;
+    case PictureFrom::game_for_now:
+        if (!direct) return;
+        picture_from_ = PictureFrom::game;
+        description_->alone = true;
+        return;
+    }
+    for (auto& list : description_->lists) list.whole = false;
+    description_->alone = false;
+}
+
+recomp::GamePicture& GameSession::begin_description() {
+    if (!description_) {
+        description_ = std::make_unique<recomp::GamePicture>();
+        direct_ = std::make_unique<video::DirectPicture>();
+    }
+    const auto actor = description_->actor;
+    *description_ = {};
+    description_->actor = actor;
+    description_->alone = picture_from_ == PictureFrom::game;
+    state_.ram.picture = description_.get();
+    return *description_;
+}
+
+// Once a list of figures is shown that was begun after the change, both descriptions of the picture are complete.
+void GameSession::change_over() {
+    if ((picture_from_ != PictureFrom::chip_for_now && picture_from_ != PictureFrom::game_for_now) || !description_->shown().whole) return;
+    picture_from_ = picture_from_ == PictureFrom::chip_for_now ? PictureFrom::game : PictureFrom::chip;
+    description_->alone = picture_from_ == PictureFrom::game;
+    if (picture_from_ == PictureFrom::chip) state_.ram.picture = nullptr;
+}
+
+void GameSession::show_system_screen() {
+    system_screen_ = true;
+    clear_system_display(state_.display);
 }
 
 void GameSession::start(const StartState& state) {
@@ -213,6 +284,11 @@ void GameSession::start(const StartState& state) {
     list_wait_.reset();
     overlaps_ = frame_due_ = false;
     timed_head_ = timed_count_ = 0U;
+    system_screen_ = false;
+    if (picture_from_ != PictureFrom::chip) {
+        picture_from_ = PictureFrom::chip;
+        set_direct_picture(true);
+    }
     (void)sound_.power_on();    // what was playing is not part of the recorded state
     // The recorded state does not say how far a running timer had counted. The game reloads the timer in every VBlank
     // that uses it for a raster effect, so only interrupts without a visible effect start at an arbitrary position.
@@ -222,7 +298,7 @@ void GameSession::start(const StartState& state) {
 void GameSession::apply(const std::vector<recomp::NativeFrameVideoWrite>& writes) {
     auto& lspc = state_.display.lspc;
     for (const auto& write : writes) {
-        video::write_register(lspc, write.address, write.value, write.width);
+        write_display(write.address, write.value, write.width);
         const bool loads_timer = write.address == 0x003C000AU || (write.address == 0x003C0008U && write.width == 4U);
         if (loads_timer && (lspc.mode & video::kModeTimerLoadOnWrite) != 0U)
             timer_due_ = kTimerLoadPixel + static_cast<int>(lspc.timer_reload) + 1;
@@ -231,6 +307,8 @@ void GameSession::apply(const std::vector<recomp::NativeFrameVideoWrite>& writes
 
 void GameSession::run_timer_interrupt(int due_pixel) {
     writes_.clear();
+    auto* const picture = state_.ram.picture;
+    const auto shaken = picture != nullptr ? picture->shake_count : 0U;
     if (!recomp::run_native_timer_irq_in_work_ram(state_.ram, storage_.p1_rom(), writes_)) {
         if (!stopped()) stop_.stage = recomp::NativeFrameStage::timers;
         return;
@@ -243,12 +321,33 @@ void GameSession::run_timer_interrupt(int due_pixel) {
         if (timed_head_ + timed_count_ == timed_writes_.size()) break;   // cannot happen: 48 writes per interrupt
         timed_writes_[timed_head_ + timed_count_++] = {pixel, write.address, static_cast<std::uint16_t>(write.value)};
     }
+    for (std::size_t i = shaken; picture != nullptr && i < picture->shake_count; ++i)
+        picture->shakes[i].pixel = due_pixel + kTimerFirstWritePixels + static_cast<int>(i - shaken) * kTimerWriteSpacingPixels;
+}
+
+// A visible line of the picture, from whatever it is drawn from; `out` goes on to the next one.
+void GameSession::draw_line(int line, hal::TileSource& tiles, std::uint32_t*& out) {
+    const auto& banks = state_.display.palettes;
+    const auto& lspc = state_.display.lspc;
+    const bool direct = draws_direct();
+    if (picture_ != nullptr && direct) picture_->line(line, state_.display, tiles, *description_);
+    else if (picture_ != nullptr) picture_->line(line, state_.display, tiles, renderer_);
+    if (!draws_) return;
+    if (direct) {
+        if (line == video::kFirstVisibleLine) direct_->read(*description_, storage_.p1_rom(), storage_.p2_rom());
+        direct_->draw_line(tiles, lspc, line, indices_);
+    } else {
+        renderer_.draw_line(lspc, tiles, line, indices_);
+    }
+    video::palette_to_rgb(banks.active_bank == 0U ? banks.bank0 : banks.bank1, lspc.shadow, indices_, out);
+    out += video::kScreenWidth;
 }
 
 void GameSession::draw_period(hal::FrameBuffer& frame) {
     auto& lspc = state_.display.lspc;
-    const auto& banks = state_.display.palettes;
     auto* out = frame.pixels.data();
+    change_over();
+    const bool direct = draws_direct();
     if (picture_ != nullptr) picture_->begin_picture();
     for (int step = 0; step < video::kLinesPerFrame; ++step) {
         const int line = (video::kVblankLine + step) % video::kLinesPerFrame;
@@ -259,7 +358,7 @@ void GameSession::draw_period(hal::FrameBuffer& frame) {
             logo_due_ = false;
         }
         const bool visible = line >= video::kFirstVisibleLine && line < video::kVblankLine;
-        if (visible && (draws_ || picture_ != nullptr)) renderer_.select_sprites(lspc, line);
+        if (visible && !direct && (draws_ || picture_ != nullptr)) renderer_.select_sprites(lspc, line);
         if (test_pixel_ >= 0) {
             const auto from = test_pixel_ + step * video::kPixelsPerLine;
             run_hardware_test(state_.display, hardware_test_time(from, card_test_pixels_),
@@ -273,24 +372,21 @@ void GameSession::draw_period(hal::FrameBuffer& frame) {
         }
         for (; timed_count_ != 0U && timed_writes_[timed_head_].pixel < line_end; ++timed_head_, --timed_count_) {
             const auto& write = timed_writes_[timed_head_];
-            video::write_register(lspc, write.address, write.value, 2U);
+            write_display(write.address, write.value, 2U);
         }
         if (timed_count_ == 0U) timed_head_ = 0U;
+        if (state_.ram.picture != nullptr) state_.ram.picture->run_shakes(line_end);
         if (!visible) continue;
         SystemFixTiles system_tiles(storage_.tiles());
         const bool system_fix = test_pixel_ >= 0 ? !hardware_test_shows_cartridge_fix(hardware_test_time(test_pixel_ + line_end, card_test_pixels_))
             : system_.reminder && system_.period >= kReminderSoundPeriod && system_.period < kReminderEnd;
         hal::TileSource& tiles = system_fix ? static_cast<hal::TileSource&>(system_tiles) : storage_.tiles();
-        if (picture_ != nullptr) picture_->line(line, state_.display, tiles, renderer_);
-        if (!draws_) continue;
-        renderer_.draw_line(lspc, tiles, line, indices_);
-        const auto& palette = banks.active_bank == 0U ? banks.bank0 : banks.bank1;
-        video::palette_to_rgb(palette, lspc.shadow, indices_, out);
-        out += video::kScreenWidth;
+        draw_line(line, tiles, out);
     }
     if (picture_ != nullptr) picture_->end_picture();
     if (timer_due_ >= 0) timer_due_ -= kPixelsPerPeriod;
     for (std::size_t i = 0; i < timed_count_; ++i) timed_writes_[timed_head_ + i].pixel -= kPixelsPerPeriod;
+    if (state_.ram.picture != nullptr) state_.ram.picture->run_shakes(0, kPixelsPerPeriod);
 }
 
 void GameSession::save(SessionSnapshot& out, bool with_sound) const {
@@ -301,12 +397,18 @@ void GameSession::save(SessionSnapshot& out, bool with_sound) const {
     if (second_pair_ != nullptr) out.second_pair = second_pair_->state();
     if (state_.ram.sprites != nullptr) out.sprites.assign(1U, *state_.ram.sprites);
     else out.sprites.clear();
+    if (state_.ram.picture != nullptr) out.picture.assign(1U, *state_.ram.picture);
+    else out.picture.clear();
 }
 
 void GameSession::restore(const SessionSnapshot& from, bool with_sound) {
     auto* const log = state_.ram.sprites;
     static_cast<SessionState&>(*this) = from.session;
     state_.ram.sprites = log;
+    state_.ram.picture = nullptr;
+    if (!from.picture.empty()) {
+        begin_description() = from.picture.front();
+    }
     if (with_sound) sound_.restore(from.sound);
     else sound_.set_reply(from.sound.sound.reply_);
     if (rules_ != nullptr) rules_->restore(from.rules);
@@ -396,9 +498,9 @@ void GameSession::run_system_period(const hal::PadState& input) {
     if (system_.reminder) {
         if (period == 1U || period + 1U == kReminderEnd) sound_.command(kSoundStop);
         if (period == kReminderSoundPeriod || period == kReminderEnd) sound_.command(kSoundReset);
-        if (period == 1U) clear_system_display(state_.display);
+        if (period == 1U) show_system_screen();
         else if (period > kReminderSoundPeriod && period < kReminderEnd) step_card_reminder(state_.display, period);
-    } else if (period == 1U || period + 1U == system_.user_at) clear_system_display(state_.display);
+    } else if (period == 1U || period + 1U == system_.user_at) show_system_screen();
     else if (system_.logo && period < system_.user_at) {
         step_system_logo(state_.display, period, coin);
         logo_due_ = period == kLogoStartPeriod;
@@ -501,22 +603,15 @@ void GameSession::play_period(const hal::PadState& raw, hal::FrameBuffer& frame,
         input = {};
     }
     auto& ram = state_.ram;
-    auto& banks = state_.display.palettes;
 
     if (menu_.open) {
-        // The caller may rotate framebuffers. Redraw the paused title from VRAM without
+        // The caller may rotate framebuffers. Redraw the paused title without
         // advancing the beam, animation counters, or cartridge time.
-        const auto& lspc = state_.display.lspc;
-        const auto& palette = banks.active_bank == 0U ? banks.bank0 : banks.bank1;
-        auto* pixel = frame.pixels.data();
+        auto* out = frame.pixels.data();
         if (picture_ != nullptr) picture_->begin_picture();
         for (int line = video::kFirstVisibleLine; line < video::kVblankLine && (draws_ || picture_ != nullptr); ++line) {
-            renderer_.select_sprites(lspc, line);
-            if (picture_ != nullptr) picture_->line(line, state_.display, storage_.tiles(), renderer_);
-            if (!draws_) continue;
-            renderer_.draw_line(lspc, storage_.tiles(), line, indices_);
-            video::palette_to_rgb(palette, lspc.shadow, indices_, pixel);
-            pixel += video::kScreenWidth;
+            if (!draws_direct()) renderer_.select_sprites(state_.display.lspc, line);
+            draw_line(line, storage_.tiles(), out);
         }
         if (picture_ != nullptr) picture_->end_picture();
         if (draws_) draw_mission_menu(frame);

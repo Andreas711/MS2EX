@@ -2,6 +2,7 @@
 // compared with MAME state by state.
 // Routines that belong to Mission 6.
 #include "campaign_actor.h"
+#include "mslug2/recomp/game_picture.h"
 
 namespace mslug2::recomp {
 
@@ -5852,6 +5853,7 @@ u32 CampaignActor::f_096C62(u32 d0, u16 d1, u16 d2, u16 d3, u8 d4, u8 d5, u32 a0
         v_8 = u8(~d5_2 & 0x1FU);
         a2 = peek32(a1);
         if (s16(r16(a0 + 0x2AU)) >= 0 && a2 != 0U) {
+            if (r.picture != nullptr) r.picture->fill_plane(GamePicture::plane_at(a0), r16(a0 + 0x2AU));
             if (a2 == 0xFFFFFFFFU) {
                 v_9 = u16(r16(a0 + 0x2AU) + 1U);
                 d4_3 = u16(v_7 + v_7);
@@ -5863,6 +5865,7 @@ u32 CampaignActor::f_096C62(u32 d0, u16 d1, u16 d2, u16 d3, u8 d4, u8 d5, u32 a0
                     d6 = d3_3;
                     while (ok) {
                         d7_2 = u32(d7) << 16;
+                        if (r.picture != nullptr) r.picture->set_tile(GamePicture::plane_at(a0), d4_3 / 2U, d1_3 / 2U, {});
                         w32(0x3C0000U, d7_2);
                         d7_3 = d7_2 + 0x10000U;
                         w32(0x3C0000U, d7_3);
@@ -5894,6 +5897,7 @@ u32 CampaignActor::f_096C62(u32 d0, u16 d1, u16 d2, u16 d3, u8 d4, u8 d5, u32 a0
                     d6_3 = (u32(d6_2) << 16) | d3_3;
                     while (ok) {
                         d7_5 = (u32(d7_4) << 16) | r16(a4);
+                        if (r.picture != nullptr) r.picture->set_tile(GamePicture::plane_at(a0), d4_4 / 2U, d1_4 / 2U, {u16(d7_5), r16(a4 + 2U)});
                         w32(0x3C0000U, d7_5);
                         d7_6 = ((d7_5 + 0x10000U) & 0xFFFF0000U) | r16(a4 + 2U);
                         w32(0x3C0000U, d7_6);
